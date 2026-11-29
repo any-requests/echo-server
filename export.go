@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/csv"
 	"encoding/json"
 	"net/http"
@@ -51,12 +52,39 @@ func parseLogFilter(r *http.Request) logFilter {
 	return f
 }
 
+// csvSafe neutralises spreadsheet formula injection. Log paths, User-Agents,
+// usernames and audit details are attacker-influenced or operator-influenced
+// text, and a cell starting with = + - @ (or a tab/CR) is interpreted as a formula
+// by Excel, LibreOffice and Google Sheets on open: a logged path of
+// /=cmd|'/C calc'!A0 runs a command when the operator opens the export. Prefixing
+// a single quote makes the cell text. Values that already start with the quote
+// are left alone so a round-trip is stable.
+func csvSafe(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	return s
+}
+
+// csvSafeRow applies csvSafe to every field of a row.
+func csvSafeRow(vals []string) []string {
+	out := make([]string, len(vals))
+	for i, v := range vals {
+		out[i] = csvSafe(v)
+	}
+	return out
+}
+
 // fetchLogs applies the shared filters used by the log page and exports.
 // The client-identification columns are included so the console can show and
 // filter by them; older rows simply have empty values.
 func fetchLogs(f logFilter) []map[string]string {
 	initDB()
-	sql := `SELECT ts, method, path, ip, connection_type, country,
+	query := `SELECT ts, method, path, ip, connection_type, country,
 		client_name, client_family, client_source, ja4, ja3, user_agent, spoofed
 		FROM query_log`
 	var where []string
@@ -107,28 +135,35 @@ func fetchLogs(f logFilter) []map[string]string {
 		args = append(args, cutoff)
 	}
 	if len(where) > 0 {
-		sql += " WHERE " + strings.Join(where, " AND ")
+		query += " WHERE " + strings.Join(where, " AND ")
 	}
-	sql += " ORDER BY id DESC LIMIT ?"
+	query += " ORDER BY id DESC LIMIT ?"
 	args = append(args, f.Limit)
-	rows, err := db.Query(sql, args...)
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil
 	}
 	defer rows.Close()
 	out := []map[string]string{}
 	for rows.Next() {
-		var ts, m, p, ip, ct, c, cn, cf, cs, ja4, ja3, ua string
+		// connection_type and country have no NOT NULL constraint, and a
+		// hand-edited or half-migrated database can contain NULL there. Scanning
+		// into a plain string makes Scan fail, and the old code skipped the
+		// whole row, so those requests silently vanished from the log page and
+		// from every export. Read them as nullable and normalise to "".
+		var ts, m, p, ip, cn, cf, cs, ja4, ja3, ua string
+		var ct, c sql.NullString
 		var spoofed int
-		if rows.Scan(&ts, &m, &p, &ip, &ct, &c, &cn, &cf, &cs, &ja4, &ja3, &ua, &spoofed) == nil {
-			out = append(out, map[string]string{
-				"ts": ts, "method": m, "path": p, "ip": ip,
-				"connection_type": ct, "country": c,
-				"client_name": cn, "client_family": cf, "client_source": cs,
-				"ja4": ja4, "ja3": ja3, "user_agent": ua,
-				"spoofed": strconv.FormatBool(spoofed == 1),
-			})
+		if err := rows.Scan(&ts, &m, &p, &ip, &ct, &c, &cn, &cf, &cs, &ja4, &ja3, &ua, &spoofed); err != nil {
+			continue
 		}
+		out = append(out, map[string]string{
+			"ts": ts, "method": m, "path": p, "ip": ip,
+			"connection_type": ct.String, "country": c.String,
+			"client_name": cn, "client_family": cf, "client_source": cs,
+			"ja4": ja4, "ja3": ja3, "user_agent": ua,
+			"spoofed": strconv.FormatBool(spoofed == 1),
+		})
 	}
 	return out
 }
@@ -150,7 +185,7 @@ func logsExportHandler(w http.ResponseWriter, r *http.Request) {
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"ts", "method", "path", "ip", "connection_type", "country"})
 	for _, row := range rows {
-		_ = cw.Write([]string{row["ts"], row["method"], row["path"], row["ip"], row["connection_type"], row["country"]})
+		_ = cw.Write(csvSafeRow([]string{row["ts"], row["method"], row["path"], row["ip"], row["connection_type"], row["country"]}))
 	}
 	cw.Flush()
 }
@@ -172,9 +207,9 @@ func usersExportHandler(w http.ResponseWriter, r *http.Request) {
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"id", "username", "role", "disabled", "created_at", "last_login"})
 	for _, u := range users {
-		_ = cw.Write([]string{
+		_ = cw.Write(csvSafeRow([]string{
 			strconv.FormatInt(u.ID, 10), u.Username, u.Role, strconv.FormatBool(u.Disabled), u.CreatedAt, u.LastLogin,
-		})
+		}))
 	}
 	cw.Flush()
 }

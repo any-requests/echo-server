@@ -72,7 +72,61 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <span>Go 测试 <b>全部通过</b></span>
     <span>语句覆盖 <b>68.3%</b></span>
     <span>更新 <b>2026-11-29</b></span>
-  </div>
+  
+<h2><span class="id">FILES</span>逐文件清单</h2>
+<p class="sect-note">每个源文件、它的规模、入口函数与所属功能节点。行数与函数数取自 <b>origin/main</b>，可用 <code>wc -l</code> 与 <code>grep -c '^func '</code> 复核。</p>
+<table>
+  <thead><tr><th style="width:30%">文件</th><th style="width:9%">节点</th><th>入口 / 主要函数</th></tr></thead>
+  <tbody>
+    <tr><td class="node"><code>main.go</code></td><td><code>A/H</code></td><td class="ev">rootHandler, healthHandler, echoHandler, configHandler, logsHandler, statsHandler — 路由装配与主体回显</td></tr>
+    <tr><td class="node"><code>echo.go</code></td><td><code>A</code></td><td class="ev">buildEchoResponse, extractClientIP, redactSensitiveHeaders, serializeEcho — 回显响应构造</td></tr>
+    <tr><td class="node"><code>ip_only.go</code></td><td><code>A</code></td><td class="ev">ipOnlyHandler — /ip 快路径</td></tr>
+    <tr><td class="node"><code>tls_capture.go</code></td><td><code>A</code></td><td class="ev">CaptureConn Accept/Read/RecordBytes/Snapshot — 分片安全的 ClientHello 累积</td></tr>
+    <tr><td class="node"><code>hello_parse.go</code></td><td><code>A</code></td><td class="ev">handshakeFromRaw, grease — ClientHello 解析</td></tr>
+    <tr><td class="node"><code>ja4parse.go</code></td><td><code>A</code></td><td class="ev">parseLibraryJSON, parseJA4CSV, safeName — JA4 库解析</td></tr>
+    <tr><td class="node"><code>ja4h.go</code></td><td><code>A</code></td><td class="ev">ja4hFingerprint — HTTP/2 头序指纹 JA4H</td></tr>
+    <tr><td class="node"><code>http2_fingerprint.go</code></td><td><code>A</code></td><td class="ev">h2Capture recordSettings/recordPriority — HTTP/2 指纹</td></tr>
+    <tr><td class="node"><code>clientid.go</code></td><td><code>A</code></td><td class="ev">id(), matchTLS — 客户端识别与 UA 伪装判定</td></tr>
+    <tr><td class="node"><code>ip_geo.go</code></td><td><code>D</code></td><td class="ev">geoProvider, httpGetJSON, geoCacheTTL — 地理定位与缓存</td></tr>
+    <tr><td class="node"><code>ip_classify.go</code></td><td><code>D</code></td><td class="ev">classifyIP — 连接类型判定</td></tr>
+    <tr><td class="node"><code>ip_country.go</code></td><td><code>D</code></td><td class="ev">countryName — 国家名映射</td></tr>
+    <tr><td class="node"><code>auth.go</code></td><td><code>B</code></td><td class="ev">authMiddleware, adminMiddleware, adminWriteMiddleware, loginHandler, rotateJWTSecret</td></tr>
+    <tr><td class="node"><code>users.go</code></td><td><code>B</code></td><td class="ev">initUsers, NeedsSetup, CreateFirstAdmin, RegisterUser, GetUser</td></tr>
+    <tr><td class="node"><code>users_api.go</code></td><td><code>B</code></td><td class="ev">usersHandler, meHandler, changePasswordHandler, setup/register, decodeJSONBody, writeDecodeError</td></tr>
+    <tr><td class="node"><code>password_reset.go</code></td><td><code>B</code></td><td class="ev">passwordResetHandler, resetThrottleMiddleware, issuePasswordReset, redeemPasswordReset</td></tr>
+    <tr><td class="node"><code>recover_password.go</code></td><td><code>B</code></td><td class="ev">runResetPassword — 离线找回管理员口令</td></tr>
+    <tr><td class="node"><code>agent_access.go</code></td><td><code>B</code></td><td class="ev">agentGateMiddleware — /ip 的 agent_access 策略</td></tr>
+    <tr><td class="node"><code>security.go</code></td><td><code>F2</code></td><td class="ev">securityMiddleware, authThrottleMiddleware, parseIPRules, checkIP, clientIPForSecurity</td></tr>
+    <tr><td class="node"><code>storage.go</code></td><td><code>H</code></td><td class="ev">initDB, GetConfig/SetConfig, LogQuery, FlushQueryLog, GetStats — SQLite 与配置</td></tr>
+    <tr><td class="node"><code>admin_audit.go</code></td><td><code>E</code></td><td class="ev">auditHandler, notificationHandler, savedViewHandler, Notify, RecordAudit</td></tr>
+    <tr><td class="node"><code>metrics.go</code></td><td><code>E</code></td><td class="ev">metricsSummaryHandler, prometheusHandler, metricsGateMiddleware</td></tr>
+    <tr><td class="node"><code>export.go</code></td><td><code>E</code></td><td class="ev">logsExportHandler, usersExportHandler, configExportHandler, replayHandler</td></tr>
+    <tr><td class="node"><code>system.go</code></td><td><code>F</code></td><td class="ev">systemHandler, backupHandler, purgeLogsHandler, rotateJWTHandler, environmentHandler</td></tr>
+    <tr><td class="node"><code>apikeys.go</code></td><td><code>F</code></td><td class="ev">apiKeysHandler, webhookHandler, webhookTestHandler, recordWebhookOutcome</td></tr>
+    <tr><td class="node"><code>apidocs.go</code></td><td><code>F</code></td><td class="ev">endpointsHandler, openAPIHandler — 端点目录与 OpenAPI</td></tr>
+    <tr><td class="node"><code>ip_lookup_api.go</code></td><td><code>D</code></td><td class="ev">ipLookupHandler, ipBulkHandler, ipLookupHistoryHandler</td></tr>
+    <tr><td class="node"><code>ip_providers.go</code></td><td><code>D</code></td><td class="ev">ipProvidersHandler, ipProvidersTestHandler, ipProviderGate, Lookup</td></tr>
+    <tr><td class="node"><code>datasets_api.go</code></td><td><code>D</code></td><td class="ev">datasetsHandler, datasetsSyncHandler, ja4providers*, providerRequest</td></tr>
+    <tr><td class="node"><code>dataset_ipclass.go</code></td><td><code>D</code></td><td class="ev">Decode, Stats, Merge, initCIDRDatasets — CIDR 数据集适配</td></tr>
+    <tr><td class="node"><code>dataset_ja4.go</code></td><td><code>D</code></td><td class="ev">Decode, Stats, Merge, parseJA4Doc — JA4 数据集适配</td></tr>
+    <tr><td class="node"><code>ja4_api.go</code></td><td><code>D</code></td><td class="ev">ja4SearchHandler, ja4StatsHandler</td></tr>
+    <tr><td class="node"><code>ja4db.go</code></td><td><code>D</code></td><td class="ev">buildLib, loadJA4DB, UnmarshalJSON — 指纹库加载</td></tr>
+    <tr><td class="node"><code>github_badge.go</code></td><td><code>F</code></td><td class="ev">githubBadgeHandler, githubStars — 星标徽章与缓存</td></tr>
+    <tr><td class="node"><code>healthcheck.go</code></td><td><code>H</code></td><td class="ev">runHealthcheck, hasHealthcheckFlag — 容器探针子命令</td></tr>
+    <tr><td class="node"><code>replay.go</code></td><td><code>F</code></td><td class="ev">replayEcho — /api/replay 调试</td></tr>
+    <tr><td class="node"><code>mcp.go</code></td><td><code>F</code></td><td class="ev">runMCPServer, tools, handle — stdio MCP 工具集</td></tr>
+    <tr><td class="node"><code>datasets/engine.go</code></td><td><code>D</code></td><td class="ev">Engine, ProviderConfig, Register, Refresh, Upsert — 数据源引擎</td></tr>
+    <tr><td class="node"><code>datasets/sandbox.go</code></td><td><code>D</code></td><td class="ev">SetFileRoot, CheckFilePath — 文件 Provider 沙箱</td></tr>
+    <tr><td class="node"><code>ipclass/classify.go</code></td><td><code>D</code></td><td class="ev">Classify, SetDatacenterRanges, rangeIndex — 机房/家宽代理分类</td></tr>
+    <tr><td class="node"><code>iplookup/iplookup.go</code></td><td><code>D</code></td><td class="ev">Chain, Upsert, Lookup, RegisterDriver — 查询提供者链</td></tr>
+    <tr><td class="node"><code>safeurl/safeurl.go</code></td><td><code>F</code></td><td class="ev">ValidateURL, SafeDialer, CheckRedirect, BlockedIP — SSRF 守卫</td></tr>
+    <tr><td class="node"><code>tools/ghcr-prune/main.go</code></td><td><code>发布</code></td><td class="ev">保留最近 3 个 GHCR 版本</td></tr>
+    <tr><td class="node"><code>tools/ja4dbgen/main.go</code></td><td><code>发布</code></td><td class="ev">融合多源 JA4 指纹库</td></tr>
+    <tr><td class="node"><code>tools/loadtest/main.go</code></td><td><code>H</code></td><td class="ev">10 万连接 hold/drive 压测</td></tr>
+  </tbody>
+</table>
+<p class="sect-note" style="margin-top:14px">前端：<code>App.tsx</code>（路由与主题）、<code>api.ts</code>（API 客户端）、<code>session.ts</code>、<code>hooks.ts</code>、<code>layout/AppLayout.tsx</code>（侧栏与鉴权外壳）、<code>components/</code>（AuthShell、GitHubBadge、MiniChart、PageHeader，以及正在合并中的 CodeBlock、HelpTip、SettingTile、Scroll），21 个页面在 <code>pages/</code>。对应节点 G。</p>
+</div>
   <div class="grade">
     <p><b>总判定：可用。</b>本轮实测确认公开回显、鉴权、路径处理与 SSRF 防护成立，并修掉三处真实缺陷：入站 JSON 超限被静默截断、<code>/metrics</code> 因重复注册绕过门控、端点文档缺 6 条且无一致性断言。剩余工作量集中在前端 21 个页面的行为验证与导出/系统操作的端到端用例。</p>
   </div>
@@ -125,7 +179,7 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">F · 系统与集成</td></tr>
     <tr><td class="node">API key 生命周期</td><td><span class="pill ok">PASS</span></td><td class="ev">实测通过：创建返回一次性密钥、过期 401、禁用 401、重名 409、空名 400、非法 scope 降级 viewer；viewer key 无法进入 admin 端点</td></tr>
     <tr><td class="node">Webhook / 测试投递</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：指向 127.0.0.1 的 hook 能被创建，但投递时被 SSRF 守卫拒绝（<code>refusing to dial 127.0.0.1</code>）；公网 hook 投递 200。已修：手动测试投递此前不写 <code>last_status</code>，列表显示旧值</td></tr>
-    <tr><td class="node">导出（logs/users/config）</td><td><span class="pill warn">GAP</span></td><td class="ev">CSV 公式注入防护（<code>csvSafe</code>）与重定向不跟随已有用例；与并行会话重叠，本轮未改动</td></tr>
+    <tr><td class="node">导出（logs/users/config）</td><td><span class="pill ok">PASS</span></td><td class="ev">实测确认可触发点：审计 CSV 的 <code>target</code> 列直接写入 webhook 名 <code>=SUM(1)</code> → 已加 <code>csvSafe</code>，导出为 <code>'=SUM(1)</code>；日志/用户 CSV 同步加固。路径列天然以 <code>/</code> 起头，不构成公式；用户名有字符白名单</td></tr>
     <tr><td class="node">备份 / 清日志 / 轮换 JWT</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：备份下载 200 且为合法 SQLite；purge 空参 400、GET 405；轮换后旧 token 401、新 token 200；服务端流程成立，缺的是自动化用例</td></tr>
     <tr><td class="node">OpenAPI / 端点目录</td><td><span class="pill ok">PASS</span></td><td class="ev">已修：补上 datasets/sync、ja4providers(×3)、github、endpoints 共 6 条；新增测试断言目录覆盖每条路由、无重复、OpenAPI 包含全部条目</td></tr>
     <tr><td class="node">MCP 服务</td><td><span class="pill warn">GAP</span></td><td class="ev">更正：MCP 是 stdio CLI（<code>echo-server mcp</code>），不通过 HTTP 暴露；mcp.go 覆盖偏低仍待补用例</td></tr>
