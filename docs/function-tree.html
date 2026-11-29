@@ -200,4 +200,32 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node">负载能力（10万连接）</td><td><span class="pill ok">PASS</span></td><td class="ev">实测（32 核）：hold 100000 连接 dialed=100000 failed=0，RSS 698 MB ≈ <b>7.1 KB/连接</b>（README 称 7–8 KB，吻合）；drive 复用同一批连接 <b>1,559,957 请求、errs=0</b>、<b>121k rps</b>，p50 531 ms / p99 1.47 s（客户端与内核 backlog 已到上限，延迟随输出队列上升）；详见 <code>tools/loadtest</code></td></tr>
   </tbody>
 </table>
+
+<h2><span class="id">LEAVES</span>叶子级遍历</h2>
+<p class="sect-note">动过的不是"每个模块看一眼"，而是<strong>每一条路由 × 每一类必须回答正确的行为</strong>。树由服务端自己的路由表生成，所以它不会和代码脱节。工具：<code>tools/leaf-walk.py</code>；结果：226 个叶子，0 失败。</p>
+<div class="grade" style="border-left-color:var(--ok)">
+  <p><b>最近一次遍历：226 / 226 绿。</b>方法校验 40、鉴权 51、坏请求体 33、错误路径 51、正常路径 51。按叶子遍历发现了本页"逐文件清单"之外的四类缺陷（见下方 FINDINGS）。</p>
+</div>
+<table>
+  <thead><tr><th style="width:22%">行为类</th><th style="width:8%">叶子</th><th>期望</th></tr></thead>
+  <tbody>
+    <tr><td class="node">method-guard</td><td><span class="pill ok">40</span></td><td class="ev">只读端点收到 TRACE 等非法方法必须 405；回显与探针端点按设计不设此叶子</td></tr>
+    <tr><td class="node">auth</td><td><span class="pill ok">51</span></td><td class="ev">管理端点对 viewer 凭据 401/403；账号端点无凭据 401；公开端点无需凭据</td></tr>
+    <tr><td class="node">malformed-body</td><td><span class="pill ok">33</span></td><td class="ev">解析不了的请求体必须 400/415，不能回 "ok"；不收 body 的端点不设此叶子</td></tr>
+    <tr><td class="node">error-path</td><td><span class="pill ok">51</span></td><td class="ev">不存在的资源必须是干净的 4xx，不能 5xx</td></tr>
+    <tr><td class="node">happy-path</td><td><span class="pill ok">51</span></td><td class="ev">该端点声明的那个方法要能正常返回</td></tr>
+  </tbody>
+</table>
+<p class="sect-note" style="margin-top:12px">复现：<code>./tools/leaf-walk.py --base http://127.0.0.1:23231 --user admin --password '…' --report leaves.json</code>。需要真实实例与管理员账号；工具会自建一次性密钥并在结束时删除。任何叶子不绿则非零退出，可进 CI。</p>
+
+<h2><span class="id">FINDINGS</span>叶子遍历发现的安全缺陷</h2>
+<table>
+  <thead><tr><th style="width:26%">缺陷</th><th style="width:9%">状态</th><th>证据</th></tr></thead>
+  <tbody>
+    <tr><td class="node">只读导出不校验方法</td><td><span class="pill ok">已修</span></td><td class="ev"><code>TRACE /api/export/config.json → 200</code>、<code>DELETE /api/export/users.csv → 200</code>、<code>TRACE /api/system/environment → 200</code>；非 GET 现在一律 405</td></tr>
+    <tr><td class="node">通知标记已读对坏 body 回 ok</td><td><span class="pill ok">已修</span></td><td class="ev"><code>POST /api/notifications -d '{"x":' → 200 {"status":"ok"}</code>，界面以为已读而实际未改；现在 400</td></tr>
+    <tr><td class="node">身份限流可被用作 DoS</td><td><span class="pill warn">判定</span></td><td class="ev">30 次尝试/15 分钟按<b>解析后的客户端 IP</b>计数；若所有客户端经同一代理，一个攻击者可锁住全站登录。根因是"按客户端而非按账号"，属策略取舍，需产品决定</td></tr>
+    <tr><td class="node">CL+TE 请求</td><td><span class="pill none">非缺陷</span></td><td class="ev">Go 的 <code>http.Server</code> 按 TE 处理（<code>te=chunked cl=-1</code>），是标准库行为，非本项目引入；缺失 Host 头会 400</td></tr>
+  </tbody>
+</table>
 </div>
