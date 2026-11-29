@@ -131,7 +131,7 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node">MCP 服务</td><td><span class="pill warn">GAP</span></td><td class="ev">更正：MCP 是 stdio CLI（<code>echo-server mcp</code>），不通过 HTTP 暴露；mcp.go 覆盖偏低仍待补用例</td></tr>
     <tr><td class="node">GitHub 徽章</td><td><span class="pill ok">PASS</span></td><td class="ev">/api/github 200，缓存命中路径有测试</td></tr>
     <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">G · 控制台（21 页）</td></tr>
-    <tr><td class="node">登录 / 初始化 / 鉴权外壳</td><td><span class="pill warn">GAP</span></td><td class="ev">spa_test 只验证服务端兜底；页面行为无自动化</td></tr>
+    <tr><td class="node">登录 / 初始化 / 鉴权外壳</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：<code>#username</code>/<code>#password</code> 登录跳转 /ui，侧栏与账户页显示真实角色、会话剩余、最近登录</td></tr>
     <tr><td class="node">概览 / 回显设置 / IP 页</td><td><span class="pill none">TODO</span></td><td class="ev">需逐页行为验证</td></tr>
     <tr><td class="node">数据源 / 链路 / 指纹库</td><td><span class="pill none">TODO</span></td><td class="ev">同上</td></tr>
     <tr><td class="node">监控 / 日志 / 审计 / 通知</td><td><span class="pill none">TODO</span></td><td class="ev">同上</td></tr>
