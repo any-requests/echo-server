@@ -130,7 +130,13 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node">OpenAPI / 端点目录</td><td><span class="pill ok">PASS</span></td><td class="ev">已修：补上 datasets/sync、ja4providers(×3)、github、endpoints 共 6 条；新增测试断言目录覆盖每条路由、无重复、OpenAPI 包含全部条目</td></tr>
     <tr><td class="node">MCP 服务</td><td><span class="pill warn">GAP</span></td><td class="ev">更正：MCP 是 stdio CLI（<code>echo-server mcp</code>），不通过 HTTP 暴露；mcp.go 覆盖偏低仍待补用例</td></tr>
     <tr><td class="node">GitHub 徽章</td><td><span class="pill ok">PASS</span></td><td class="ev">/api/github 200，缓存命中路径有测试</td></tr>
-    <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">G · 控制台（21 页）</td></tr>
+    <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">F2 · 安全与防护（控制台指令实测）</td></tr>
+    <tr><td class="node">限流 <code>rate_limit_per_min</code></td><td><span class="pill ok">PASS</span></td><td class="ev">设为 3：前 3 次 200、随后 429；<code>/ui</code> 豁免。同一对端轮换伪造 XFF 到第 3 次仍被拦（对端桶在计费）</td></tr>
+    <tr><td class="node">IP 允许/拒绝列表</td><td><span class="pill ok">PASS</span></td><td class="ev">拒绝 127.0.0.1 后 <code>/echo</code> 403 并回中文原因；<code>/ui</code> 与 <code>/health</code> 豁免</td></tr>
+    <tr><td class="node">CORS 来源白名单</td><td><span class="pill ok">PASS</span></td><td class="ev">只允许 <code>allowed.example</code> 时，其 Origin 得到响应头，<code>evil.example</code> 得不到</td></tr>
+    <tr><td class="node">维护模式</td><td><span class="pill ok">PASS</span></td><td class="ev">匿名 <code>/echo</code> 503 并带自定义提示语；管理员与 <code>/health</code> 放行</td></tr>
+    <tr><td class="node">可信代理 <code>trusted_proxies</code></td><td><span class="pill warn">GAP</span></td><td class="ev">行为正确（默认仅回环可信，链从右往左取），但 README 的 XFF 示例缺“须经可信代理”这一前提，已补</td></tr>
+<tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">G · 控制台（21 页）</td></tr>
     <tr><td class="node">登录 / 初始化 / 鉴权外壳</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：<code>#username</code>/<code>#password</code> 登录跳转 /ui，侧栏与账户页显示真实角色、会话剩余、最近登录</td></tr>
     <tr><td class="node">概览 / 回显设置 / IP 页</td><td><span class="pill none">TODO</span></td><td class="ev">需逐页行为验证</td></tr>
     <tr><td class="node">数据源 / 链路 / 指纹库</td><td><span class="pill none">TODO</span></td><td class="ev">同上</td></tr>

@@ -303,6 +303,9 @@ curl -k http://HOST:23231/ip                    # 明文监听，完全不走 TL
 curl -k https://HOST:23232/echo
 
 # 只要需要的字段，文本格式——响应最小
+# 示例里用 X-Forwarded-For 模拟某个客户端：该头只在 TCP 对端是可信代理时生效，
+# 而默认只有回环地址被当作代理。因此请从本机执行（对端 127.0.0.1），或先把它前面
+# 的代理地址写进 trusted_proxies；从远端直连时这个头会被忽略，返回的是调用方真实 IP。
 curl -k -H 'X-Forwarded-For: 8.8.8.8' \
   'https://HOST:23232/echo?format=text&fields=ip.country,ip.city,ip.latitude,ip.longitude,ip.connection_type'
 # ip.city=San Jose
