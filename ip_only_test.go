@@ -41,6 +41,7 @@ func TestIPOnlyHandler_Formats(t *testing.T) {
 }
 
 func TestIPOnlyHandler_HonorsForwardingHeaders(t *testing.T) {
+	setConfigForTest(t, "trusted_proxies", "")
 	cases := map[string]string{
 		"X-Forwarded-For":  "8.8.8.8, 10.0.0.1",
 		"X-Real-IP":        "1.1.1.1",
@@ -58,8 +59,12 @@ func TestIPOnlyHandler_HonorsForwardingHeaders(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
 			t.Fatalf("%s: bad json: %v", header, err)
 		}
-		want := strings.Split(value, ",")[0]
-		if doc.IP != strings.TrimSpace(want) {
+		// Loopback is the default trusted proxy, so the header is believed; the
+		// real client is the last hop, not the first one an attacker could
+		// prepend.
+		parts := strings.Split(value, ",")
+		want := strings.TrimSpace(parts[len(parts)-1])
+		if doc.IP != want {
 			t.Fatalf("%s: ip = %q, want %q", header, doc.IP, want)
 		}
 	}
