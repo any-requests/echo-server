@@ -195,7 +195,7 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">H · 运行形态</td></tr>
     <tr><td class="node">Lite 模式（无库）</td><td><span class="pill ok">COVERED</span></td><td class="ev">CI 双路径 smoke：/ui/ 404、无 db 文件</td></tr>
     <tr><td class="node">子路径挂载</td><td><span class="pill ok">PASS</span></td><td class="ev">实测 / 返回 302 且 Location 为相对 <code>ui/</code>（绝对路径会在反代前缀下丢前缀）；subpath_test 覆盖</td></tr>
-    <tr><td class="node">TLS 证书来源</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：私钥落盘 <code>0600</code>、证书 <code>0644</code>（umask 不能改变）；不跟随已存在的符号链接（删除链接、写新文件，被链接的目标不受影响）；不可写目录返回错误而不是假装写成功</td></tr>
+    <tr><td class="node">TLS 证书来源</td><td><span class="pill bad">FINDING</span></td><td class="ev">取证：<b>main</b> 用裸 <code>os.WriteFile</code> 写 <code>/tmp/echo-server.crt/.key</code>，对已存在的符号链接会<b>跟随</b>并写穿（同用户可写文件内容被覆盖）；已用真实进程 + <code>nobody</code> 预置链接确认。并行会话中的受保护实现（<code>writeFileNoFollow</code>）实测拒绝写穿并给出警告，尚未提交。另：私钥正确落盘 <code>0600</code></td></tr>
     <tr><td class="node">容器镜像 / 发布流水线</td><td><span class="pill ok">PASS</span></td><td class="ev">2026-11-28 实测：发布、匿名拉取、启动、retain 清理全绿</td></tr>
     <tr><td class="node">负载能力（10万连接）</td><td><span class="pill ok">PASS</span></td><td class="ev">实测（32 核）：hold 100000 连接 dialed=100000 failed=0，RSS 698 MB ≈ <b>7.1 KB/连接</b>（README 称 7–8 KB，吻合）；drive 复用同一批连接 <b>1,559,957 请求、errs=0</b>、<b>121k rps</b>，p50 531 ms / p99 1.47 s（客户端与内核 backlog 已到上限，延迟随输出队列上升）；详见 <code>tools/loadtest</code></td></tr>
   </tbody>
