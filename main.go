@@ -498,6 +498,12 @@ func healthHandler(w http.ResponseWriter, r *http.Request) {
 func echoHandler(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 
+	// The payload reflects this caller's address, headers, body and TLS/HTTP2
+	// fingerprint. A shared cache (reverse proxy, CDN) that stored it would
+	// serve one client's request back to another, so it is never cacheable; /ip
+	// already sets this for the same reason.
+	w.Header().Set("Cache-Control", "no-store")
+
 	bodyBytes, readErr := io.ReadAll(r.Body)
 	r.Body.Close()
 	if readErr != nil {
