@@ -176,6 +176,72 @@ type authPeerState struct {
 	window   time.Time
 }
 
+// authAccountThrottle is the composite budget: one key per (client, account).
+//
+// The address-scoped budget alone lets whoever shares a client address - every
+// caller behind one reverse proxy - lock everyone out: ten wrong passwords for
+// a made-up username answer 429 for the administrator too, because the budget
+// belongs to the address, not the account. Failures are therefore also charged
+// to (address, account), and a login is refused when either that pair or the
+// address as a whole has spent its failure allowance. Successful or merely
+// attempted logins are never charged, so a legitimate user sharing the proxy
+// address cannot be locked out by someone else's failures.
+var authAccountThrottle = struct {
+	sync.Mutex
+	accounts map[string]*authPeerState
+}{accounts: map[string]*authPeerState{}}
+
+func authFailKey(client, account string) string {
+	return "pair\x00" + client + "\x00" + strings.ToLower(strings.TrimSpace(account))
+}
+
+func authClientKey(client string) string { return "client\x00" + client }
+
+// authFailureBudgetExceeded reports whether either budget for this client has
+// spent its allowance in the current window.
+// authClientFailLimit is the address-wide ceiling. It is deliberately higher
+// than per-account limit: one client legitimately failing over several accounts
+// (a password manager typo on two accounts, a shared office address) must not
+// block the address, and only a spray across many accounts reaches it.
+const authClientFailLimit = 3 * authFailLimit
+
+func authFailureBudgetExceeded(client, account string) (bool, time.Duration) {
+	now := time.Now()
+	authAccountThrottle.Lock()
+	defer authAccountThrottle.Unlock()
+	if st := authAccountThrottle.accounts[authFailKey(client, account)]; st != nil &&
+		!now.After(st.window) && st.failures >= authFailLimit {
+		return true, time.Until(st.window)
+	}
+	if st := authAccountThrottle.accounts[authClientKey(client)]; st != nil &&
+		!now.After(st.window) && st.failures >= authClientFailLimit {
+		return true, time.Until(st.window)
+	}
+	return false, 0
+}
+
+// authRecordFailure charges one failed attempt to both budgets.
+func authRecordFailure(client, account string) {
+	now := time.Now()
+	authAccountThrottle.Lock()
+	defer authAccountThrottle.Unlock()
+	if len(authAccountThrottle.accounts) > 20000 {
+		for k, st := range authAccountThrottle.accounts {
+			if now.After(st.window) {
+				delete(authAccountThrottle.accounts, k)
+			}
+		}
+	}
+	for _, k := range []string{authClientKey(client), authFailKey(client, account)} {
+		st := authAccountThrottle.accounts[k]
+		if st == nil || now.After(st.window) {
+			authAccountThrottle.accounts[k] = &authPeerState{failures: 1, window: now.Add(authFailWindow)}
+			continue
+		}
+		st.failures++
+	}
+}
+
 // authThrottleAllow meters one credential attempt. It returns ok=false with a
 // retry-after when the peer has spent its budget.
 func authThrottleAllow(peer string) (bool, time.Duration) {
