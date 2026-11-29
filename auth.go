@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -176,9 +177,11 @@ func apiTokenMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		if tok == "" {
 			tok = r.URL.Query().Get("token")
 		}
-		// simple token check stored in SQLite under key "api_token"
+		// The static API token is a secret; compare it in constant time like the
+		// password, API-key and reset-token checks do, so a caller cannot learn
+		// it byte by byte from response timing.
 		expected := GetConfig("api_token")
-		if expected != "" && tok != expected {
+		if expected != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(expected)) != 1 {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -200,7 +203,7 @@ func isAuthorized(r *http.Request) bool {
 	if tok == "" {
 		tok = r.URL.Query().Get("token")
 	}
-	return tok == expected
+	return subtle.ConstantTimeCompare([]byte(tok), []byte(expected)) == 1
 }
 
 // loginHandler validates credentials against the users table and issues a JWT.
