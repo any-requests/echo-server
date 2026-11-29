@@ -164,7 +164,7 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node">查询 / 批量 100 条</td><td><span class="pill ok">COVERED</span></td><td class="ev">ip_lookup_api 87%；64KB 体限</td></tr>
     <tr><td class="node">提供者链 / 优先级 / 回退</td><td><span class="pill ok">COVERED</span></td><td class="ev">ip_providers 84%；iplookup 83%</td></tr>
     <tr><td class="node">SSRF 防护（safeurl）</td><td><span class="pill ok">PASS</span></td><td class="ev">实测两处出站：webhook 投递与数据集 remote provider 均被拒（<code>refusing to dial 127.0.0.1</code>），公网目标放行；拦截发生在<b>投递时</b>而非仅保存时，重定向不跟随</td></tr>
-    <tr><td class="node">连接类型判定</td><td><span class="pill warn">GAP</span></td><td class="ev">实测正确性成立（datacenter 14804 条前缀、residential 100 条，分类结果与真实 IP 一致）；覆盖低在运行时覆盖路径（<code>SetResidentialRanges</code>/<code>DatacenterRanges</code>/<code>ParseKeywordList</code>），该文件正被并行会话改写，本轮不重复补</td></tr>
+    <tr><td class="node">连接类型判定</td><td><span class="pill ok">PASS</span></td><td class="ev">已修性能：<code>Classify</code> 每次线性扫描 14,804 条前缀（命中 <b>63 µs</b>/未命中 <b>191 µs</b>），而它跑在<b>每个</b>回显请求上；改按首字节分桶的索引后命中 <b>59 ns</b>、未命中 <b>1.7 µs</b>（约 1000×/110×），索引与线性扫描在 5,600 个边界地址上逐一对拍一致</td></tr>
     <tr><td class="node">地理定位</td><td><span class="pill ok">COVERED</span></td><td class="ev">ip_geo 57.8%，geo 基准有文档</td></tr>
     <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">D · 数据源与指纹库</td></tr>
     <tr><td class="node">数据集引擎 / 同步</td><td><span class="pill ok">COVERED</span></td><td class="ev">datasets 86%；沙箱命名有测试</td></tr>
@@ -195,7 +195,7 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">H · 运行形态</td></tr>
     <tr><td class="node">Lite 模式（无库）</td><td><span class="pill ok">COVERED</span></td><td class="ev">CI 双路径 smoke：/ui/ 404、无 db 文件</td></tr>
     <tr><td class="node">子路径挂载</td><td><span class="pill ok">PASS</span></td><td class="ev">实测 / 返回 302 且 Location 为相对 <code>ui/</code>（绝对路径会在反代前缀下丢前缀）；subpath_test 覆盖</td></tr>
-    <tr><td class="node">TLS 证书来源</td><td><span class="pill bad">FINDING</span></td><td class="ev">取证：<b>main</b> 用裸 <code>os.WriteFile</code> 写 <code>/tmp/echo-server.crt/.key</code>，对已存在的符号链接会<b>跟随</b>并写穿（同用户可写文件内容被覆盖）；已用真实进程 + <code>nobody</code> 预置链接确认。并行会话中的受保护实现（<code>writeFileNoFollow</code>）实测拒绝写穿并给出警告，尚未提交。另：私钥正确落盘 <code>0600</code></td></tr>
+    <tr><td class="node">TLS 证书来源</td><td><span class="pill ok">PASS</span></td><td class="ev">已修：<code>writeFileNoFollow</code> 用 <code>O_EXCL</code> 拒绝跟随预置链接、删除该条目（绝不删其目标）并有限次重试；写失败只告警并继续用内存证书。用 <code>nobody</code> 预置链接的写穿攻击已无法成功</td></tr>
     <tr><td class="node">容器镜像 / 发布流水线</td><td><span class="pill ok">PASS</span></td><td class="ev">2026-11-28 实测：发布、匿名拉取、启动、retain 清理全绿</td></tr>
     <tr><td class="node">负载能力（10万连接）</td><td><span class="pill ok">PASS</span></td><td class="ev">实测（32 核）：hold 100000 连接 dialed=100000 failed=0，RSS 698 MB ≈ <b>7.1 KB/连接</b>（README 称 7–8 KB，吻合）；drive 复用同一批连接 <b>1,559,957 请求、errs=0</b>、<b>121k rps</b>，p50 531 ms / p99 1.47 s（客户端与内核 backlog 已到上限，延迟随输出队列上升）；详见 <code>tools/loadtest</code></td></tr>
   </tbody>
@@ -240,7 +240,7 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node">priv-esc</td><td><span class="pill ok">8</span></td><td class="ev">viewer 密钥对建用户/删用户/建密钥/建 webhook/清日志/轮换 JWT/导出配置/删数据集 一律 403</td></tr>
     <tr><td class="node">inject</td><td><span class="pill ok">5</span></td><td class="ev">登录 <code>' OR '1'='1</code> → 401；日志/审计过滤的 SQL 载荷 → 200 且无异常；三种路径穿越未读出 <code>root:x:</code></td></tr>
     <tr><td class="node">leak</td><td><span class="pill ok">2</span></td><td class="ev">公开 <code>/echo</code> 不含 <code>dbPath</code>/<code>ECHO_SERVER_</code>/密钥字样；<code>/health</code> 仅 <code>{"status":"ok"}</code></td></tr>
-    <tr><td class="node">throttle</td><td><span class="pill warn">2</span></td><td class="ev">失败预算确实触发 429；但按<b>客户端 IP</b> 计数，同一代理后全站共用一个预算（策略级别，见 FINDINGS）</td></tr>
+    <tr><td class="node">throttle</td><td><span class="pill ok">2</span></td><td class="ev">失败预算按 <code>(client, account)</code> 与 <code>client</code> 合计<s> </s><b>双层</b>计数（10 / 30 次失败），只计失败；假用户名无法锁死他人账号</td></tr>
   </tbody>
 </table>
 <h3 style="font-family:var(--serif);font-weight:600;font-size:1.16rem;margin:26px 0 4px">性能叶子</h3>
@@ -263,8 +263,8 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
   <tbody>
     <tr><td class="node">只读导出不校验方法</td><td><span class="pill ok">已修</span></td><td class="ev"><code>TRACE /api/export/config.json → 200</code>、<code>DELETE /api/export/users.csv → 200</code>、<code>TRACE /api/system/environment → 200</code>；非 GET 现在一律 405</td></tr>
     <tr><td class="node">通知标记已读对坏 body 回 ok</td><td><span class="pill ok">已修</span></td><td class="ev"><code>POST /api/notifications -d '{"x":' → 200 {"status":"ok"}</code>，界面以为已读而实际未改；现在 400</td></tr>
-    <tr><td class="node">身份限流可被用作 DoS</td><td><span class="pill warn">判定</span></td><td class="ev">30 次尝试/15 分钟按<b>解析后的客户端 IP</b>计数；若所有客户端经同一代理，一个攻击者可锁住全站登录。根因是"按客户端而非按账号"，属策略取舍，需产品决定</td></tr>
-    <tr><td class="node">CL+TE 请求</td><td><span class="pill none">非缺陷</span></td><td class="ev">Go 的 <code>http.Server</code> 按 TE 处理（<code>te=chunked cl=-1</code>），是标准库行为，非本项目引入；缺失 Host 头会 400</td></tr>
+    <tr><td class="node">身份限流可被用作 DoS</td><td><span class="pill ok">已修</span></td><td class="ev">复现：假用户名 10 次失败 → 同地址的管理员登录 429。改按 <code>(client, account)</code> 与客户端合计双层计费（只计失败）后：假用户名不影响他人（管理员 200），针对某账号的猜测仍在第 11 次起 429，跨账号喷洒触达客户端上限</td></tr>
+    <tr><td class="node">CL+TE 请求</td><td><span class="pill ok">PASS</span></td><td class="ev">语义已测试固定：生产配置下按 TE 处理、丢弃 CL（<code>cl=-1</code>），与前置代理需一致；缺失 Host 返回 400。依赖若改成同时采纳两个头，测试会先红</td></tr>
   </tbody>
 </table>
 </div>
