@@ -48,17 +48,19 @@ leaves on the next run without anyone editing the tool. The exemptions
 endpoints whose happy path needs a real resource) are listed in the tool with a
 reason each, so a green run is an honest one rather than a filtered one.
 
-## Known open items
+## Closed this round
 
-- **Credential throttle is keyed on the client address.** Thirty failed logins
-  lock the resolved client for fifteen minutes. When every caller arrives
-  through the same reverse proxy, one attacker can lock the console out. This
-  is a policy decision (per-client vs per-account), not a code defect; it is
-  recorded in `docs/function-tree.html` for a product decision.
-- **The TLS key is written to a predictable `/tmp` path with `os.WriteFile`**,
-  which follows a pre-existing symlink. A guarded writer exists in a parallel
-  change and refuses the write; until it lands, the ledger records this as a
-  finding.
+- **Credential throttle keyed only on the client address.** Ten failed logins
+  for a made-up username locked every account behind the same reverse proxy,
+  the administrator's included. Failures are now charged to both
+  `(client, account)` and the client as a whole (10 / 30, failures only); a
+  made-up name no longer reaches another account's budget.
+- **The TLS key was written to a predictable `/tmp` path with
+  `os.WriteFile`**, which follows a planted symlink. `writeFileNoFollow` refuses
+  to follow anything already there and retries a bounded number of times.
+- **`ipclass.Classify` walked 14,804 prefixes linearly on every echoed
+  request** (63 us hit / 191 us miss). It is indexed by first bytes now
+  (59 ns / 1.7 us), with an equivalence test against the linear scan.
 
 ## What a green run does and does not mean
 
