@@ -699,6 +699,27 @@ func requestParam(r *http.Request, queryKey, headerKey, fallback string) string 
 }
 
 // configHandler allows admin to read/write return-field toggles (JWT protected)
+// configWritableKeys is the set the console's settings page owns. The POST
+// handler used to accept any key at all: an admin session could overwrite
+// jwt_secret (the signing key every session is validated against, so the next
+// restart invalidates every session and trusts a key the caller chose), or
+// write arbitrary rows into the config table that nothing reads. Only the keys
+// a real settings control writes are accepted; anything else is refused
+// instead of silently changing state.
+var configWritableKeys = map[string]bool{
+	"show_ja3": true, "show_ip": true, "show_raw": true, "show_body": true,
+	"show_client": true, "show_ja4h": true, "redact_sensitive_headers": true,
+	"enable_http2": true, "github_repo": true, "require_token": true,
+	"agent_access": true, "allow_registration": true, "enable_online_geo": true,
+	"geo_provider": true, "geo_cache_ttl": true, "default_format": true,
+	"ipinfo_token": true, "api_token": true, "site_name": true,
+	"site_description": true, "timezone": true, "locale": true, "density": true,
+	"maintenance_mode": true, "maintenance_message": true, "ip_allowlist": true,
+	"ip_denylist": true, "rate_limit_per_min": true, "cors_origins": true,
+	"security_headers": true, "body_limit_kb": true, "log_retention_days": true,
+	"metrics_public": true,
+}
+
 func configHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		cfg := map[string]string{
@@ -756,6 +777,17 @@ func configHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		changed := make([]string, 0, len(body))
+		var refused []string
+		for k := range body {
+			if !configWritableKeys[k] {
+				refused = append(refused, k)
+			}
+		}
+		if len(refused) > 0 {
+			sort.Strings(refused)
+			http.Error(w, "unknown configuration key(s): "+strings.Join(refused, ", "), http.StatusBadRequest)
+			return
+		}
 		for k, v := range body {
 			if err := SetConfig(k, v); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
