@@ -11,6 +11,15 @@ prints one JSON line so a run can be compared with the previous one.
 | `tools/perf-leaves.py` | 7 | Tail latency, oversized-body refusal, slow-client isolation, RSS growth |
 | `tools/console-interactions.py` | 19 | Does every console control do what it says: dialogs open, switches flip, inputs take text, tabs switch? |
 
+**Build the frontend before running the Go suite.** `frontend/dist/` is
+git-ignored, so a checkout without a build embeds a stale (or absent) UI and
+`TestEmbeddedUIUsesUIBasePath` fails even though the code is fine:
+
+```bash
+(cd frontend && npm run build)   # writes /ui/assets/... into dist/
+go test ./...
+```
+
 Plus the in-process suites:
 
 ```bash
