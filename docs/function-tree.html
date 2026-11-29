@@ -182,7 +182,7 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node">导出（logs/users/config）</td><td><span class="pill ok">PASS</span></td><td class="ev">实测确认可触发点：审计 CSV 的 <code>target</code> 列直接写入 webhook 名 <code>=SUM(1)</code> → 已加 <code>csvSafe</code>，导出为 <code>'=SUM(1)</code>；日志/用户 CSV 同步加固。路径列天然以 <code>/</code> 起头，不构成公式；用户名有字符白名单</td></tr>
     <tr><td class="node">备份 / 清日志 / 轮换 JWT</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：备份下载 200 且为合法 SQLite；purge 空参 400、GET 405；轮换后旧 token 401、新 token 200；服务端流程成立，缺的是自动化用例</td></tr>
     <tr><td class="node">OpenAPI / 端点目录</td><td><span class="pill ok">PASS</span></td><td class="ev">已修：补上 datasets/sync、ja4providers(×3)、github、endpoints 共 6 条；新增测试断言目录覆盖每条路由、无重复、OpenAPI 包含全部条目</td></tr>
-    <tr><td class="node">MCP 服务</td><td><span class="pill warn">GAP</span></td><td class="ev">更正：MCP 是 stdio CLI（<code>echo-server mcp</code>），不通过 HTTP 暴露；mcp.go 覆盖偏低仍待补用例</td></tr>
+    <tr><td class="node">MCP 服务</td><td><span class="pill ok">PASS</span></td><td class="ev">实测 stdio 全链路：initialize → 9 个工具 → health/stats/真实 IP 查询/管理员发重置令牌均返回；未知工具 -32602；无凭据时管理员工具被拒并给出取得凭据的说明，只读工具照常</td></tr>
     <tr><td class="node">GitHub 徽章</td><td><span class="pill ok">PASS</span></td><td class="ev">/api/github 200，缓存命中路径有测试</td></tr>
     <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">F2 · 安全与防护（控制台指令实测）</td></tr>
     <tr><td class="node">限流 <code>rate_limit_per_min</code></td><td><span class="pill ok">PASS</span></td><td class="ev">设为 3：前 3 次 200、随后 429；<code>/ui</code> 豁免。同一对端轮换伪造 XFF 到第 3 次仍被拦（对端桶在计费）</td></tr>
@@ -202,7 +202,7 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node">子路径挂载</td><td><span class="pill ok">PASS</span></td><td class="ev">实测 / 返回 302 且 Location 为相对 <code>ui/</code>（绝对路径会在反代前缀下丢前缀）；subpath_test 覆盖</td></tr>
     <tr><td class="node">TLS 证书来源</td><td><span class="pill warn">GAP</span></td><td class="ev">cert_file.go 57.8%</td></tr>
     <tr><td class="node">容器镜像 / 发布流水线</td><td><span class="pill ok">PASS</span></td><td class="ev">2026-11-28 实测：发布、匿名拉取、启动、retain 清理全绿</td></tr>
-    <tr><td class="node">负载能力（10万连接）</td><td><span class="pill none">TODO</span></td><td class="ev">tools/loadtest 本轮未跑</td></tr>
+    <tr><td class="node">负载能力（10万连接）</td><td><span class="pill ok">PASS</span></td><td class="ev">实测（32 核）：hold 100000 连接 dialed=100000 failed=0，RSS 698 MB ≈ <b>7.1 KB/连接</b>（README 称 7–8 KB，吻合）；drive 复用同一批连接 <b>1,559,957 请求、errs=0</b>、<b>121k rps</b>，p50 531 ms / p99 1.47 s（客户端与内核 backlog 已到上限，延迟随输出队列上升）；详见 <code>tools/loadtest</code></td></tr>
   </tbody>
 </table>
 </div>
