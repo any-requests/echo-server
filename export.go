@@ -192,6 +192,10 @@ func logsExportHandler(w http.ResponseWriter, r *http.Request) {
 
 // usersExportHandler dumps accounts (without password hashes).
 func usersExportHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	users, err := ListUsers()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -217,6 +221,10 @@ func usersExportHandler(w http.ResponseWriter, r *http.Request) {
 // configExportHandler downloads every config key that is safe to move between
 // instances. Secrets (JWT signing key, tokens) are deliberately omitted.
 func configExportHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	initDB()
 	rows, err := db.Query(`SELECT key, value FROM config ORDER BY key`)
 	if err != nil {

@@ -96,6 +96,10 @@ func endpointsHandler(w http.ResponseWriter, r *http.Request) {
 // openAPIHandler emits a compact OpenAPI 3 document generated from the same
 // catalogue the console renders.
 func openAPIHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	paths := map[string]map[string]any{}
 	for _, e := range endpointDocs {
 		item := paths[e.Path]
