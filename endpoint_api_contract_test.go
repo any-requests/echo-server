@@ -141,3 +141,20 @@ func TestMetricsGateRespectsMetricsPublicConfig(t *testing.T) {
 		t.Fatalf("authenticated /metrics while closed = %d, want 200", rec.Code)
 	}
 }
+
+func TestWebhookDeliveryRecordsLastStatus(t *testing.T) {
+	initExtraDB()
+	_, _ = db.Exec(`DELETE FROM webhooks`)
+	if _, err := db.Exec(`INSERT INTO webhooks(id, name, url, events, enabled, created_at) VALUES(7,?,?,?,1,?)`,
+		"t-records", "http://127.0.0.1/", "test", "2026-01-01T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	recordWebhookOutcome(7, "t-records", http.StatusAccepted, nil)
+	var lastStatus, lastSent string
+	if err := db.QueryRow(`SELECT last_status, last_sent FROM webhooks WHERE id = 7`).Scan(&lastStatus, &lastSent); err != nil {
+		t.Fatal(err)
+	}
+	if lastStatus != "202" || lastSent == "" {
+		t.Fatalf("last_status=%q last_sent=%q, want 202 and a timestamp", lastStatus, lastSent)
+	}
+}

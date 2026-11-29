@@ -300,6 +300,10 @@ func webhookTestHandler(w http.ResponseWriter, r *http.Request) {
 		"message": "这是一条来自 Echo Server 的测试事件",
 		"ts":      time.Now().UTC().Format(time.RFC3339),
 	})
+	// Record the outcome exactly as an automatic delivery does. Without this the
+	// webhook list keeps showing the previous event's status, or a blank one,
+	// right after the operator pressed "test" and watched the request succeed.
+	recordWebhookOutcome(req.ID, name, status, err)
 	if err != nil {
 		http.Error(w, "delivery failed: "+err.Error(), http.StatusBadGateway)
 		return
@@ -336,16 +340,25 @@ func emitEvent(event string, payload map[string]any) {
 			payload["event"] = event
 			payload["ts"] = time.Now().UTC().Format(time.RFC3339)
 			status, err := deliverWebhook(t.url, t.secret, event, payload)
-			result := strconv.Itoa(status)
-			if err != nil {
-				result = "error: " + err.Error()
-			}
-			_, _ = db.Exec(`UPDATE webhooks SET last_status = ?, last_sent = ? WHERE id = ?`,
-				result, time.Now().UTC().Format(time.RFC3339), t.id)
-			if err != nil {
-				Notify("warning", "Webhook 投递失败", t.name+" → "+err.Error(), "webhook")
-			}
+			recordWebhookOutcome(t.id, t.name, status, err)
 		}(t)
+	}
+}
+
+// recordWebhookOutcome stores the result of one delivery attempt on the webhook
+// row, so the console can show the last attempt's HTTP status and time. Both
+// the automatic fan-out and the manual "test" button go through here; they
+// disagreed once, and the list then showed a stale status after a test.
+func recordWebhookOutcome(id int64, name string, status int, err error) {
+	result := strconv.Itoa(status)
+	if err != nil {
+		result = "error: " + err.Error()
+	}
+	_, _ = db.Exec(`UPDATE webhooks SET last_status = ?, last_sent = ? WHERE id = ?`,
+		result, time.Now().UTC().Format(time.RFC3339), id)
+	if err != nil {
+		// The bell is shared with viewers; widened error text stays on the row.
+		Notify("warning", "Webhook 投递失败", name+" → "+err.Error(), "webhook")
 	}
 }
 
