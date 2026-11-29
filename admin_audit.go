@@ -86,20 +86,64 @@ func initExtraDB() {
 				filters TEXT NOT NULL DEFAULT '{}',
 				username TEXT NOT NULL DEFAULT '',
 				created_at TEXT NOT NULL,
-				UNIQUE(page, name)
+				-- Unique per account: two viewers may each keep "errors" on the same page.
+				UNIQUE(page, name, username)
 			)`,
 			// The console lists notifications by read state and time, saved
 			// views by page, and API keys by hash on every key-authenticated
 			// request.
 			`CREATE INDEX IF NOT EXISTS idx_notifications_read_ts ON notifications(read, ts)`,
 			`CREATE INDEX IF NOT EXISTS idx_saved_views_page ON saved_views(page)`,
+			// Saved views are listed and deleted per owner.
+			`CREATE INDEX IF NOT EXISTS idx_saved_views_owner ON saved_views(username)`,
 			`CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash)`,
 			`CREATE INDEX IF NOT EXISTS idx_webhooks_enabled ON webhooks(enabled)`,
 		}
 		for _, s := range stmts {
 			_, _ = db.Exec(s)
 		}
+		migrateSavedViewsOwner()
 	})
+}
+
+// migrateSavedViewsOwner rebuilds saved_views when it still carries the old
+// UNIQUE(page, name): that key is global, so a same-name save from one account
+// replaced another account's row. It runs only when the old shape is present,
+// so a database created with the new key is untouched, and rows are copied.
+func migrateSavedViewsOwner() {
+	var ddl string
+	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'saved_views'`).Scan(&ddl); err != nil {
+		return
+	}
+	if !strings.Contains(ddl, "UNIQUE(page, name)") || strings.Contains(ddl, "username)") {
+		return // already the ownership-aware key, or a shape we do not know
+	}
+	steps := []string{
+		`CREATE TABLE saved_views_owner_migration (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			page TEXT NOT NULL,
+			filters TEXT NOT NULL DEFAULT '{}',
+			username TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL,
+			UNIQUE(page, name, username)
+		)`,
+		`INSERT OR IGNORE INTO saved_views_owner_migration(id, name, page, filters, username, created_at)
+			SELECT id, name, page, filters, username, created_at FROM saved_views`,
+		`DROP TABLE IF EXISTS saved_views`,
+		`ALTER TABLE saved_views_owner_migration RENAME TO saved_views`,
+		`CREATE INDEX IF NOT EXISTS idx_saved_views_page ON saved_views(page)`,
+		`CREATE INDEX IF NOT EXISTS idx_saved_views_owner ON saved_views(username)`,
+	}
+	for _, step := range steps {
+		if _, err := db.Exec(step); err != nil {
+			// Leave the old table in place rather than lose the rows.
+			if strings.HasPrefix(step, "DROP TABLE") {
+				_, _ = db.Exec(`DROP TABLE IF EXISTS saved_views_owner_migration`)
+			}
+			return
+		}
+	}
 }
 
 // AuditEntry is one recorded write operation.
@@ -335,9 +379,25 @@ func savedViewHandler(w http.ResponseWriter, r *http.Request) {
 		page := r.URL.Query().Get("page")
 		q := `SELECT id, name, page, filters, username, created_at FROM saved_views`
 		var args []any
+		var where []string
+		// A saved view belongs to the account that saved it. Listing every
+		// account's views showed one viewer's private filters to another.
+		var owner string
+		if u := currentUser(r); u == nil || u.Role != RoleAdmin {
+			if u == nil {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			owner = u.Username
+			where = append(where, "username = ?")
+			args = append(args, owner)
+		}
 		if page != "" {
-			q += ` WHERE page = ?`
+			where = append(where, "page = ?")
 			args = append(args, page)
+		}
+		if len(where) > 0 {
+			q += ` WHERE ` + strings.Join(where, " AND ")
 		}
 		q += ` ORDER BY id DESC`
 		rows, err := db.Query(q, args...)
@@ -372,7 +432,15 @@ func savedViewHandler(w http.ResponseWriter, r *http.Request) {
 		if u := currentUser(r); u != nil {
 			user = u.Username
 		}
-		_, err := db.Exec(`INSERT OR REPLACE INTO saved_views(name, page, filters, username, created_at) VALUES(?,?,?,?,?)`,
+		// UNIQUE(page, name) does not include the account, so INSERT OR REPLACE
+		// would overwrite another account's view of the same name. Replace only
+		// the caller's own row with that name, then insert.
+		if _, err := db.Exec(`DELETE FROM saved_views WHERE username = ? AND page = ? AND name = ?`,
+			user, req.Page, req.Name); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_, err := db.Exec(`INSERT INTO saved_views(name, page, filters, username, created_at) VALUES(?,?,?,?,?)`,
 			req.Name, req.Page, req.Filters, user, time.Now().UTC().Format(time.RFC3339))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -381,6 +449,28 @@ func savedViewHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"status": "ok"})
 	case http.MethodDelete:
 		id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
+		// Scope the delete to the caller unless they are an admin: an id is
+		// guessable, and a viewer deleted another account's saved view with
+		// nothing but the id.
+		if u := currentUser(r); u == nil || u.Role != RoleAdmin {
+			if u == nil {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			res, err := db.Exec(`DELETE FROM saved_views WHERE id = ? AND username = ?`, id, u.Username)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				// Same answer whether the row is absent or belongs to someone
+				// else, so the response does not confirm another account's id.
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		_, err := db.Exec(`DELETE FROM saved_views WHERE id = ?`, id)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
