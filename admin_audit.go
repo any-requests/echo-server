@@ -178,7 +178,7 @@ func auditCSV(w http.ResponseWriter, rows []AuditEntry) {
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"id", "ts", "username", "action", "target", "detail", "ip"})
 	for _, e := range rows {
-		_ = cw.Write([]string{strconv.FormatInt(e.ID, 10), e.TS, e.Username, e.Action, e.Target, e.Detail, e.IP})
+		_ = cw.Write(csvSafeRow([]string{strconv.FormatInt(e.ID, 10), e.TS, e.Username, e.Action, e.Target, e.Detail, e.IP}))
 	}
 	cw.Flush()
 }
