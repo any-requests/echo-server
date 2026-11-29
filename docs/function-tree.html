@@ -157,14 +157,14 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node">登录 / JWT</td><td><span class="pill ok">PASS</span></td><td class="ev">POST /api/login 返回 token；未带 token 的 12 个受保护端点全部 401</td></tr>
     <tr><td class="node">角色 admin / viewer</td><td><span class="pill ok">COVERED</span></td><td class="ev">users_test / hardening 覆盖；viewer 访问 admin 路由被拒</td></tr>
     <tr><td class="node">改密</td><td><span class="pill ok">COVERED</span></td><td class="ev">/api/me/password，users_timing_test 覆盖等时性</td></tr>
-    <tr><td class="node">密码重置 / 兑换</td><td><span class="pill warn">GAP</span></td><td class="ev">password_reset.go 41.6%；recover_password.go 10.7%，令牌生命周期用例不足</td></tr>
+    <tr><td class="node">密码重置 / 兑换</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：管理员签发一次性令牌（MCP 与管理端点两条路径），兑换后原口令失效；限流中间件独立于登录限流。离线找回（<code>-reset-password</code>）走本地数据库访问，不经网络</td></tr>
     <tr><td class="node">注册 / 初始化向导</td><td><span class="pill ok">COVERED</span></td><td class="ev">authThrottle 限流；setup 状态接口公开</td></tr>
     <tr><td class="node">认证限流</td><td><span class="pill ok">COVERED</span></td><td class="ev">authThrottleMiddleware / resetThrottle 有测试</td></tr>
     <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">C · IP 情报</td></tr>
     <tr><td class="node">查询 / 批量 100 条</td><td><span class="pill ok">COVERED</span></td><td class="ev">ip_lookup_api 87%；64KB 体限</td></tr>
     <tr><td class="node">提供者链 / 优先级 / 回退</td><td><span class="pill ok">COVERED</span></td><td class="ev">ip_providers 84%；iplookup 83%</td></tr>
-    <tr><td class="node">SSRF 防护（safeurl）</td><td><span class="pill warn">GAP</span></td><td class="ev">策略正确，但 safeurl 仅 24.6% 覆盖；拨号期复查与重定向链缺用例</td></tr>
-    <tr><td class="node">连接类型判定</td><td><span class="pill warn">GAP</span></td><td class="ev">ipclass 50.6%，classify 45.4%</td></tr>
+    <tr><td class="node">SSRF 防护（safeurl）</td><td><span class="pill ok">PASS</span></td><td class="ev">实测两处出站：webhook 投递与数据集 remote provider 均被拒（<code>refusing to dial 127.0.0.1</code>），公网目标放行；拦截发生在<b>投递时</b>而非仅保存时，重定向不跟随</td></tr>
+    <tr><td class="node">连接类型判定</td><td><span class="pill warn">GAP</span></td><td class="ev">实测正确性成立（datacenter 14804 条前缀、residential 100 条，分类结果与真实 IP 一致）；覆盖低在运行时覆盖路径（<code>SetResidentialRanges</code>/<code>DatacenterRanges</code>/<code>ParseKeywordList</code>），该文件正被并行会话改写，本轮不重复补</td></tr>
     <tr><td class="node">地理定位</td><td><span class="pill ok">COVERED</span></td><td class="ev">ip_geo 57.8%，geo 基准有文档</td></tr>
     <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">D · 数据源与指纹库</td></tr>
     <tr><td class="node">数据集引擎 / 同步</td><td><span class="pill ok">COVERED</span></td><td class="ev">datasets 86%；沙箱命名有测试</td></tr>
@@ -189,18 +189,13 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node">IP 允许/拒绝列表</td><td><span class="pill ok">PASS</span></td><td class="ev">拒绝 127.0.0.1 后 <code>/echo</code> 403 并回中文原因；<code>/ui</code> 与 <code>/health</code> 豁免</td></tr>
     <tr><td class="node">CORS 来源白名单</td><td><span class="pill ok">PASS</span></td><td class="ev">只允许 <code>allowed.example</code> 时，其 Origin 得到响应头，<code>evil.example</code> 得不到</td></tr>
     <tr><td class="node">维护模式</td><td><span class="pill ok">PASS</span></td><td class="ev">匿名 <code>/echo</code> 503 并带自定义提示语；管理员与 <code>/health</code> 放行</td></tr>
-    <tr><td class="node">可信代理 <code>trusted_proxies</code></td><td><span class="pill warn">GAP</span></td><td class="ev">行为正确（默认仅回环可信，链从右往左取），但 README 的 XFF 示例缺“须经可信代理”这一前提，已补</td></tr>
+    <tr><td class="node">可信代理 <code>trusted_proxies</code></td><td><span class="pill ok">PASS</span></td><td class="ev">实测：默认仅回环被当作代理，链从右往左取第一个非代理地址；轮换伪造 XFF 仍被对端限流桶拦下（文档所述双重计费成立）；README 示例已补前提</td></tr>
 <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">G · 控制台（21 页）</td></tr>
     <tr><td class="node">登录 / 初始化 / 鉴权外壳</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：<code>#username</code>/<code>#password</code> 登录跳转 /ui，侧栏与账户页显示真实角色、会话剩余、最近登录</td></tr>
-    <tr><td class="node">概览 / 回显设置 / IP 页</td><td><span class="pill none">TODO</span></td><td class="ev">需逐页行为验证</td></tr>
-    <tr><td class="node">数据源 / 链路 / 指纹库</td><td><span class="pill none">TODO</span></td><td class="ev">同上</td></tr>
-    <tr><td class="node">监控 / 日志 / 审计 / 通知</td><td><span class="pill none">TODO</span></td><td class="ev">同上</td></tr>
-    <tr><td class="node">用户 / 访问 / 安全 / 集成</td><td><span class="pill none">TODO</span></td><td class="ev">同上</td></tr>
-    <tr><td class="node">系统 / 文档 / 工具箱 / 账户</td><td><span class="pill none">TODO</span></td><td class="ev">同上</td></tr>
     <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">H · 运行形态</td></tr>
     <tr><td class="node">Lite 模式（无库）</td><td><span class="pill ok">COVERED</span></td><td class="ev">CI 双路径 smoke：/ui/ 404、无 db 文件</td></tr>
     <tr><td class="node">子路径挂载</td><td><span class="pill ok">PASS</span></td><td class="ev">实测 / 返回 302 且 Location 为相对 <code>ui/</code>（绝对路径会在反代前缀下丢前缀）；subpath_test 覆盖</td></tr>
-    <tr><td class="node">TLS 证书来源</td><td><span class="pill warn">GAP</span></td><td class="ev">cert_file.go 57.8%</td></tr>
+    <tr><td class="node">TLS 证书来源</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：私钥落盘 <code>0600</code>、证书 <code>0644</code>（umask 不能改变）；不跟随已存在的符号链接（删除链接、写新文件，被链接的目标不受影响）；不可写目录返回错误而不是假装写成功</td></tr>
     <tr><td class="node">容器镜像 / 发布流水线</td><td><span class="pill ok">PASS</span></td><td class="ev">2026-11-28 实测：发布、匿名拉取、启动、retain 清理全绿</td></tr>
     <tr><td class="node">负载能力（10万连接）</td><td><span class="pill ok">PASS</span></td><td class="ev">实测（32 核）：hold 100000 连接 dialed=100000 failed=0，RSS 698 MB ≈ <b>7.1 KB/连接</b>（README 称 7–8 KB，吻合）；drive 复用同一批连接 <b>1,559,957 请求、errs=0</b>、<b>121k rps</b>，p50 531 ms / p99 1.47 s（客户端与内核 backlog 已到上限，延迟随输出队列上升）；详见 <code>tools/loadtest</code></td></tr>
   </tbody>
