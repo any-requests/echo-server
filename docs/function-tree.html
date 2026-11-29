@@ -216,7 +216,18 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node">happy-path</td><td><span class="pill ok">51</span></td><td class="ev">该端点声明的那个方法要能正常返回</td></tr>
   </tbody>
 </table>
-<p class="sect-note" style="margin-top:12px">复现：<code>./tools/leaf-walk.py --base http://127.0.0.1:23231 --user admin --password '…' --report leaves.json</code>。需要真实实例与管理员账号；工具会自建一次性密钥并在结束时删除。任何叶子不绿则非零退出，可进 CI。</p>
+<h3 class="qs-title" style="font-family:var(--serif);font-weight:600;font-size:1.16rem;margin:26px 0 4px">安全专项叶子</h3>
+<p class="sect-note">路由级遍历回答不了"能不能越权、能不能注入、会不会泄露"。第二组叶子按类覆盖这些，工具 <code>tools/security-leaves.py</code>，**17 个叶子 0 失败**：</p>
+<table>
+  <thead><tr><th style="width:18%">类</th><th style="width:8%">叶子</th><th>结论</th></tr></thead>
+  <tbody>
+    <tr><td class="node">priv-esc</td><td><span class="pill ok">8</span></td><td class="ev">viewer 密钥对建用户/删用户/建密钥/建 webhook/清日志/轮换 JWT/导出配置/删数据集 一律 403</td></tr>
+    <tr><td class="node">inject</td><td><span class="pill ok">5</span></td><td class="ev">登录 <code>' OR '1'='1</code> → 401；日志/审计过滤的 SQL 载荷 → 200 且无异常；三种路径穿越未读出 <code>root:x:</code></td></tr>
+    <tr><td class="node">leak</td><td><span class="pill ok">2</span></td><td class="ev">公开 <code>/echo</code> 不含 <code>dbPath</code>/<code>ECHO_SERVER_</code>/密钥字样；<code>/health</code> 仅 <code>{"status":"ok"}</code></td></tr>
+    <tr><td class="node">throttle</td><td><span class="pill warn">2</span></td><td class="ev">失败预算确实触发 429；但按<b>客户端 IP</b> 计数，同一代理后全站共用一个预算（策略级别，见 FINDINGS）</td></tr>
+  </tbody>
+</table>
+<p class="sect-note" style="margin-top:12px">复现：<code>./tools/leaf-walk.py --base http://127.0.0.1:23231 --user admin --password '…' --report leaves.json</code>，以及 <code>./tools/security-leaves.py http://127.0.0.1:23231 admin '…'</code>。需要真实实例与管理员账号；工具会自建一次性密钥并在结束时删除。任何叶子不绿则非零退出，可进 CI。</p>
 
 <h2><span class="id">FINDINGS</span>叶子遍历发现的安全缺陷</h2>
 <table>
