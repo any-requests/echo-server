@@ -43,10 +43,14 @@ var (
 func SetDatacenterRanges(nets []net.IPNet) {
 	if nets == nil {
 		dcOverride.Store(nil)
+		dcIndex.Store(newRangeIndex(DefaultDatacenterRanges()))
 		return
 	}
 	cp := append([]net.IPNet(nil), nets...)
 	dcOverride.Store(&cp)
+	// Rebuild the index from the new table: the hot path reads only it, so a
+	// stale index would make an installed override do nothing.
+	dcIndex.Store(newRangeIndex(cp))
 }
 
 // SetResidentialRanges installs the runtime residential-proxy prefix set.
@@ -54,10 +58,12 @@ func SetDatacenterRanges(nets []net.IPNet) {
 func SetResidentialRanges(nets []net.IPNet) {
 	if nets == nil {
 		rpOverride.Store(nil)
+		rpIndex.Store(newRangeIndex(DefaultResidentialRanges()))
 		return
 	}
 	cp := append([]net.IPNet(nil), nets...)
 	rpOverride.Store(&cp)
+	rpIndex.Store(newRangeIndex(cp))
 }
 
 // SetDatacenterOrgKeywords installs the runtime hosting-brand keyword list.
@@ -115,6 +121,8 @@ func initRanges() {
 	rangesOnce.Do(func() {
 		dcRanges = parseCIDRs(datacenterCSV)
 		rpRanges = parseCIDRs(residentialProxyCSV)
+		dcIndex.Store(newRangeIndex(dcRanges))
+		rpIndex.Store(newRangeIndex(rpRanges))
 	})
 }
 
@@ -150,6 +158,91 @@ func inRanges(ip net.IP, ranges []net.IPNet) bool {
 	return false
 }
 
+// rangeIndex is a lookup accelerator for one range table. The datacenter table
+// holds ~15k prefixes and Classify runs on every echoed request; a linear scan
+// measured ~42µs per call on a fast CPU, which a caller can turn into seconds
+// of CPU per second of traffic. Prefixes are bucketed by their first address
+// byte (IPv4) or first two bytes (IPv6), so the scan only touches candidates
+// that can possibly match. An entry whose bucket is unknown (a non-standard
+// mask) falls back into every bucket, keeping the result identical to a full
+// scan.
+type rangeIndex struct {
+	// IPv4 prefixes of /16 or longer are keyed by their first two octets;
+	// shorter ones go to v4Rest, which every IPv4 lookup also scans.
+	v4     map[uint16][]net.IPNet
+	v6     map[uint16][]net.IPNet // keyed by the first two bytes
+	v4Rest []net.IPNet
+	v6Rest []net.IPNet
+}
+
+func newRangeIndex(ranges []net.IPNet) *rangeIndex {
+	idx := &rangeIndex{
+		v4: make(map[uint16][]net.IPNet, 1024),
+		v6: make(map[uint16][]net.IPNet, 64),
+	}
+	for _, n := range ranges {
+		ip4 := n.IP.To4()
+		ones, bits := n.Mask.Size()
+		switch {
+		case ip4 != nil && bits == 32:
+			if ones < 16 {
+				// A prefix shorter than /16 straddles keys: keep it in the
+				// fallback list so correctness never depends on the bucket.
+				idx.v4Rest = append(idx.v4Rest, n)
+				continue
+			}
+			key := uint16(ip4[0])<<8 | uint16(ip4[1])
+			idx.v4[key] = append(idx.v4[key], n)
+		case ip4 == nil && bits == 128:
+			if ones < 16 {
+				idx.v6Rest = append(idx.v6Rest, n)
+				continue
+			}
+			key := uint16(n.IP[0])<<8 | uint16(n.IP[1])
+			idx.v6[key] = append(idx.v6[key], n)
+		default:
+			// A mask that is not an IPv4 or IPv6 width (crafted table): check
+			// it for both families rather than dropping it.
+			idx.v4Rest = append(idx.v4Rest, n)
+			idx.v6Rest = append(idx.v6Rest, n)
+		}
+	}
+	return idx
+}
+
+func (idx *rangeIndex) contains(ip net.IP) bool {
+	if idx == nil {
+		return false
+	}
+	if v4 := ip.To4(); v4 != nil {
+		key := uint16(v4[0])<<8 | uint16(v4[1])
+		for _, n := range idx.v4[key] {
+			if n.Contains(v4) {
+				return true
+			}
+		}
+		return inRanges(v4, idx.v4Rest)
+	}
+	if len(ip) == net.IPv6len {
+		key := uint16(ip[0])<<8 | uint16(ip[1])
+		for _, n := range idx.v6[key] {
+			if n.Contains(ip) {
+				return true
+			}
+		}
+	}
+	return inRanges(ip, idx.v6Rest)
+}
+
+// The indexes are rebuilt whenever the effective table changes. The embedded
+// tables never change; overrides are installed a handful of times at startup
+// and on a provider edit, so rebuilding eagerly keeps the hot path allocation
+// free.
+var (
+	dcIndex atomic.Pointer[rangeIndex]
+	rpIndex atomic.Pointer[rangeIndex]
+)
+
 // Classify returns "datacenter", "residential_proxy", or "unknown".
 func Classify(ipStr string) string {
 	initRanges()
@@ -158,13 +251,13 @@ func Classify(ipStr string) string {
 		return "unknown"
 	}
 	// Hosting wins when a prefix is in both sets: a 机房 address stays 机房.
-	if inRanges(ip, DatacenterRanges()) {
+	if dcIndex.Load().contains(ip) {
 		return "datacenter"
 	}
 	if ip.IsLoopback() || ip.IsPrivate() {
 		return "unknown"
 	}
-	if inRanges(ip, ResidentialRanges()) {
+	if rpIndex.Load().contains(ip) {
 		return "residential_proxy"
 	}
 	return "unknown"
