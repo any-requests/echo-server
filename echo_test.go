@@ -151,14 +151,19 @@ func TestRedactSensitiveHeaders(t *testing.T) {
 	}
 }
 
+// A trusted proxy appends the address it received from, so the chain must be
+// read from the right: the last hop is the real client. Taking the FIRST
+// entry meant a client could prepend "203.0.113.42," and choose its own
+// identity. The peer here is loopback, which is the default trusted proxy.
 func TestExtractClientIP_XForwardedFor(t *testing.T) {
+	setConfigForTest(t, "trusted_proxies", "")
 	req := httptest.NewRequest("GET", "/", nil)
 	req.Header.Set("X-Forwarded-For", "203.0.113.42, 70.41.3.18")
 	req.RemoteAddr = "127.0.0.1:12345"
 
 	ip := extractClientIP(req)
-	if ip != "203.0.113.42" {
-		t.Errorf("expected first X-Forwarded-For IP, got %s", ip)
+	if ip != "70.41.3.18" {
+		t.Errorf("expected the last non-proxy hop, got %s", ip)
 	}
 }
 
@@ -340,7 +345,9 @@ func TestEchoHandler_ConnectionType(t *testing.T) {
 	for _, c := range cases {
 		req := httptest.NewRequest("GET", "/echo", nil)
 		req.Header.Set("X-Forwarded-For", c.xff)
-		req.RemoteAddr = "10.1.2.3:4567"
+		// The peer must be the trusted proxy (loopback by default) for the
+		// forwarding header to describe the client this test is asserting on.
+		req.RemoteAddr = "127.0.0.1:4567"
 		rr := httptest.NewRecorder()
 		echoHandler(rr, req)
 		if rr.Code != http.StatusOK {

@@ -148,6 +148,90 @@ func allowRate(ip, peer string) bool {
 // tcpPeer returns the connection's real peer address, ignoring forwarding
 // headers. Used as the anti-spoofing anchor for rate limiting and login
 // throttling.
+// trustedProxyList returns the configured trusted proxies. ok=false means the
+// list is not configured and the default heuristic applies.
+func trustedProxyList() ([]string, bool) {
+	cfg := strings.TrimSpace(GetConfig("trusted_proxies"))
+	if cfg == "" {
+		return nil, false
+	}
+	var out []string
+	for _, p := range strings.Split(cfg, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out, true
+}
+
+// ipMatchesList reports whether ip is named by a list of addresses or CIDRs.
+func ipMatchesList(ip net.IP, list []string) bool {
+	for _, item := range list {
+		if strings.Contains(item, "/") {
+			if _, cidr, err := net.ParseCIDR(item); err == nil && cidr.Contains(ip) {
+				return true
+			}
+			continue
+		}
+		if p := net.ParseIP(item); p != nil && p.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// peerIsTrustedProxy reports whether forwarding headers arriving from this peer
+// may be believed. Without trusted_proxies only loopback counts as the
+// operator's own reverse proxy: with the headers believed unconditionally, any
+// direct client (on the public internet or the office LAN) could send
+// "X-Forwarded-For: 8.8.8.8" and be judged by the ip_allowlist/ip_denylist and
+// the rate limiter as an address it does not own.
+func peerIsTrustedProxy(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if list, configured := trustedProxyList(); configured {
+		return ipMatchesList(ip, list)
+	}
+	return ip.IsLoopback()
+}
+
+// forwardingChain returns the addresses named by the forwarding headers, in the
+// order they were appended.
+func forwardingChain(r *http.Request) []string {
+	var chain []string
+	for _, h := range []string{"X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP"} {
+		for _, part := range strings.Split(r.Header.Get(h), ",") {
+			if v := strings.TrimSpace(part); v != "" {
+				chain = append(chain, v)
+			}
+		}
+	}
+	return chain
+}
+
+// clientIPForSecurity is the one client-address resolution used by the echo
+// handler, the /ip fast path and every access decision.
+func clientIPForSecurity(r *http.Request) string {
+	peer := tcpPeer(r)
+	peerIP := net.ParseIP(peer)
+	if peerIP == nil || !peerIsTrustedProxy(peerIP) {
+		return peer
+	}
+	// Each proxy appends the address it received from, so read the chain from
+	// the right: the first entry that is not one of our proxies is the real
+	// client, and anything an attacker wrote in front of it was spoofed.
+	chain := forwardingChain(r)
+	for i := len(chain) - 1; i >= 0; i-- {
+		ip := net.ParseIP(chain[i])
+		if ip == nil || peerIsTrustedProxy(ip) {
+			continue
+		}
+		return ip.String()
+	}
+	return peer
+}
+
 func tcpPeer(r *http.Request) string {
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		return host
@@ -346,7 +430,7 @@ func securityMiddleware(next http.Handler) http.Handler {
 		}
 
 		if isEchoTraffic(r) {
-			ip := extractClientIP(r)
+			ip := clientIPForSecurity(r)
 			if ok, reason := checkIP(ip); !ok {
 				http.Error(w, reason, http.StatusForbidden)
 				return

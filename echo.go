@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"net"
 	"net/http"
 	"sort"
 	"strings"
@@ -91,22 +90,14 @@ func buildEchoResponse(r *http.Request, body []byte, tlsInfo *TLSFingerprint, ip
 	}
 }
 
-// extractClientIP is the single client-IP resolution used by the handler.
-// Proxy headers win (first XFF hop); otherwise the TCP peer address. IPv6
-// literals are handled via SplitHostPort (bare "::1" falls back to itself).
+// extractClientIP is the single client-IP resolution used by the echo handler
+// and the /ip fast path, and it applies the same trust rules as every access
+// decision: forwarding headers are believed only when they arrive from a
+// trusted proxy. Believing them unconditionally let a direct client make the
+// echo response, the query log, geolocation and the IP lists all describe an
+// address it does not own ("X-Forwarded-For: 8.8.8.8").
 func extractClientIP(r *http.Request) string {
-	for _, h := range []string{"X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP"} {
-		if v := r.Header.Get(h); v != "" {
-			if idx := strings.Index(v, ","); idx != -1 {
-				return strings.TrimSpace(v[:idx])
-			}
-			return strings.TrimSpace(v)
-		}
-	}
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return host
-	}
-	return r.RemoteAddr
+	return clientIPForSecurity(r)
 }
 
 // serializeEcho renders the response as JSON (default) or plain text, applying

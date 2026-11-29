@@ -717,7 +717,7 @@ var configWritableKeys = map[string]bool{
 	"maintenance_mode": true, "maintenance_message": true, "ip_allowlist": true,
 	"ip_denylist": true, "rate_limit_per_min": true, "cors_origins": true,
 	"security_headers": true, "body_limit_kb": true, "log_retention_days": true,
-	"metrics_public": true,
+	"metrics_public": true, "trusted_proxies": true,
 }
 
 func configHandler(w http.ResponseWriter, r *http.Request) {
