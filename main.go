@@ -218,9 +218,14 @@ func main() {
 		mux.HandleFunc("/ui/", func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "the console is not part of the lite build; use the standard release", http.StatusNotFound)
 		})
-		mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		apiDisabled := func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "the admin API is not part of the lite build; use the standard release", http.StatusNotFound)
-		})
+		}
+		// Register the exact path too: the "/" echo catch-all otherwise answers
+		// /api with the echo JSON, and a 307 to /api/ is a redirect nobody can
+		// follow in a build that has no API.
+		mux.HandleFunc("/api", apiDisabled)
+		mux.HandleFunc("/api/", apiDisabled)
 		mux.HandleFunc("/", echoHandler)
 		log.Printf("lite mode: console and admin API disabled (no database)")
 	} else {
@@ -458,6 +463,19 @@ func rootHandler(w http.ResponseWriter, r *http.Request) {
 	// ServeMux picks the more specific pattern; kept here only for clarity.
 	if r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/ui") {
 		http.Redirect(w, r, "/ui/", http.StatusFound)
+		return
+	}
+	// /api is a reserved surface. Unknown API paths fall through to this
+	// catch-all, and echoing them would hand out a second, unprotected echo
+	// endpoint: the middleware deliberately exempts /api/* from the IP
+	// allow/deny lists, the rate limiter and the maintenance window (so the
+	// console cannot lock its operator out), which means any caller could
+	// prefix a path with /api/ to bypass all three. Verified: with 127.0.0.1
+	// denied, /echo answered 403 while /api/anything answered 200; with a limit
+	// of one request per minute, /echo answered 429 from the second call while
+	// /api/echo stayed at 200. Answer 404 for the API namespace instead.
+	if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+		http.NotFound(w, r)
 		return
 	}
 	if GetConfig("require_token") == "true" && !isAuthorized(r) {
