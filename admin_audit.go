@@ -284,7 +284,16 @@ func notificationHandler(w http.ResponseWriter, r *http.Request) {
 			ID  int64 `json:"id"`
 			All bool  `json:"all"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			// Answering 200 for a body that never parsed told the console a
+			// mark-as-read had happened when nothing was updated.
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		if !req.All && req.ID == 0 {
+			http.Error(w, "id or all is required", http.StatusBadRequest)
+			return
+		}
 		if req.All {
 			_, _ = db.Exec(`UPDATE notifications SET read = 1 WHERE read = 0`)
 		} else if req.ID > 0 {

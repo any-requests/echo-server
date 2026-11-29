@@ -181,6 +181,10 @@ func userName(r *http.Request) string {
 
 // environmentHandler exposes non-secret operator-facing environment values.
 func environmentHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	keys := []string{
 		"show_ja3", "show_ip", "show_raw", "show_body", "show_client", "show_ja4h",
 		"require_token", "allow_registration", "enable_online_geo", "geo_provider",
