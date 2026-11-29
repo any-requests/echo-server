@@ -276,7 +276,7 @@ func main() {
 		mux.HandleFunc("/api/system/purge-logs", adminMiddleware(purgeLogsHandler))
 		mux.HandleFunc("/api/system/rotate-jwt", adminMiddleware(rotateJWTHandler))
 		mux.HandleFunc("/api/metrics/summary", authMiddleware(metricsSummaryHandler))
-		mux.HandleFunc("/metrics", prometheusHandler)
+		mux.HandleFunc("/metrics", metricsGateMiddleware(prometheusHandler))
 		mux.HandleFunc("/api/export/logs.csv", authMiddleware(logsExportHandler))
 		mux.HandleFunc("/api/export/logs.json", authMiddleware(logsExportHandler))
 		mux.HandleFunc("/api/export/users.csv", adminMiddleware(usersExportHandler))

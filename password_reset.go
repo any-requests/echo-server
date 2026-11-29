@@ -141,7 +141,7 @@ func passwordResetHandler(w http.ResponseWriter, r *http.Request) {
 			Username string `json:"username"`
 		}
 		if err := decodeJSONBody(r, &req); err != nil {
-			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
+			writeDecodeError(w, err)
 			return
 		}
 		u := currentUser(r)
@@ -182,7 +182,7 @@ func passwordResetRedeemHandler(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := decodeJSONBody(r, &req); err != nil {
-		http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
+		writeDecodeError(w, err)
 		return
 	}
 	username, err := redeemPasswordReset(req.Token, req.Password)

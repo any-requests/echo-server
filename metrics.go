@@ -97,6 +97,28 @@ func metricsSummaryHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// metricsGateMiddleware keeps /metrics scrapeable without a credential by
+// default while letting an operator close it. The body counts accounts and the
+// database size, which on a small instance is a useful reconnaissance signal,
+// so deployments that expose the service publicly should set
+// metrics_public=false and scrape with a key or token instead.
+func metricsGateMiddleware(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// Lite mode has no database, so the body is a bare liveness snapshot
+		// with nothing instance-specific; keep it public for probes.
+		public := GetConfig("metrics_public") != "false"
+		if liteMode || os.Getenv("ECHO_SERVER_LITE") == "1" {
+			public = true
+		}
+		if public || isAuthorized(r) {
+			next(w, r)
+			return
+		}
+		w.Header().Set("WWW-Authenticate", `Bearer realm="metrics"`)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}
+}
+
 // prometheusHandler exposes the same counters in Prometheus text format so
 // the service can be scraped without an exporter.
 func prometheusHandler(w http.ResponseWriter, r *http.Request) {

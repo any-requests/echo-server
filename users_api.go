@@ -7,9 +7,38 @@ import (
 	"net/http"
 )
 
-// decodeJSONBody decodes a small JSON request body (1 MiB cap).
+// maxJSONBody bounds every JSON request body the console APIs decode: 1 MiB is
+// far above what any endpoint sends, so a larger body means a client bug or an
+// abuse attempt and should be refused, not silently truncated.
+const maxJSONBody = 1 << 20
+
+// errBodyTooLarge is returned when a request body exceeds maxJSONBody.
+var errBodyTooLarge = errors.New("request body too large")
+
+// decodeJSONBody decodes a JSON request body capped at maxJSONBody. The cap is
+// enforced by reading the body into a bounded buffer first: io.LimitReader
+// (used here before) silently fed only the first 1 MiB to the decoder, so an
+// oversized body surfaced as "unexpected EOF" or a partial decode instead of an
+// explicit refusal.
 func decodeJSONBody(r *http.Request, v any) error {
-	return json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(v)
+	buf, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBody+1))
+	if err != nil {
+		return err
+	}
+	if len(buf) > maxJSONBody {
+		return errBodyTooLarge
+	}
+	return json.Unmarshal(buf, v)
+}
+
+// writeDecodeError answers a failed request-body decode: 413 for an oversized
+// body, 400 for malformed input.
+func writeDecodeError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errBodyTooLarge) {
+		http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	http.Error(w, "bad request", http.StatusBadRequest)
 }
 
 // usersHandler manages console accounts (admin only).
@@ -41,7 +70,7 @@ func usersHandler(w http.ResponseWriter, r *http.Request) {
 			Disabled *bool  `json:"disabled"`
 		}
 		if err := decodeJSONBody(r, &req); err != nil {
-			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
+			writeDecodeError(w, err)
 			return
 		}
 		if req.Username == "" {
@@ -136,7 +165,7 @@ func changePasswordHandler(w http.ResponseWriter, r *http.Request) {
 		NewPassword string `json:"new_password"`
 	}
 	if err := decodeJSONBody(r, &req); err != nil {
-		http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
+		writeDecodeError(w, err)
 		return
 	}
 	if _, err := AuthenticateUser(u.Username, req.OldPassword); err != nil {
@@ -188,7 +217,7 @@ func setupHandler(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := decodeJSONBody(r, &req); err != nil {
-		http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
+		writeDecodeError(w, err)
 		return
 	}
 	u, err := CreateFirstAdmin(req.Username, req.Password)
@@ -224,7 +253,7 @@ func registerHandler(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := decodeJSONBody(r, &req); err != nil {
-		http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
+		writeDecodeError(w, err)
 		return
 	}
 	u, err := RegisterUser(req.Username, req.Password)
