@@ -139,6 +139,10 @@ func rotateJWTHandler(w http.ResponseWriter, r *http.Request) {
 
 // backupHandler produces a consistent snapshot with VACUUM INTO and streams
 // it to the admin as a download.
+// The snapshot is a complete database: it contains the plaintext api_token and
+// jwt_secret (a backup must be restorable), while passwords are stored as
+// PBKDF2 hashes. Anyone holding the file can mint sessions, so treat it with the
+// same care as the signing key and keep it out of shared storage.
 func backupHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
