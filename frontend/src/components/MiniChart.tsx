@@ -27,9 +27,15 @@ const MiniChart: React.FC<Props> = ({ data, height = 190, color = '#5b5bd6', for
     const y = padTop + innerH - (d.value / max) * innerH;
     return { ...d, x, y };
   });
-  const line = points.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  // Every SVG coordinate must be a formatted number. Interpolating a raw
+  // arithmetic expression produced strings like "-.54" (a minus glued to a
+  // fraction) and values such as NaN for empty or single-point series, which
+  // made the browser reject the path with "Expected number".
+  const fmt = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '0.0');
+  const line = points.map(p => `${fmt(p.x)},${fmt(p.y)}`).join(' ');
+  const baseY = fmt(padTop + innerH);
   const area = points.length
-    ? `${padX},${padTop + innerH} ${line} ${(padX + (data.length - 1) * cell).toFixed(1)},${padTop + innerH}`
+    ? `${fmt(padX)},${baseY} ${line} ${fmt(padX + (data.length - 1) * cell)},${baseY}`
     : '';
   const label = (v: string) => (formatLabel ? formatLabel(v) : v);
   const ticks = points.length > 4
@@ -56,8 +62,8 @@ const MiniChart: React.FC<Props> = ({ data, height = 190, color = '#5b5bd6', for
           key={f}
           x1={padX}
           x2={width - padX}
-          y1={padTop + innerH * f}
-          y2={padTop + innerH * f}
+          y1={Number((padTop + innerH * f).toFixed(2))}
+          y2={Number((padTop + innerH * f).toFixed(2))}
           stroke="#eef2f7"
           strokeWidth="1"
         />
@@ -67,7 +73,7 @@ const MiniChart: React.FC<Props> = ({ data, height = 190, color = '#5b5bd6', for
         <polyline points={line} fill="none" stroke={color} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
       )}
       {points.map((p, i) => (
-        <circle key={i} cx={p.x} cy={p.y} r={p.value > 0 ? 3 : 0} fill="#fff" stroke={color} strokeWidth="2">
+        <circle key={i} cx={Number(p.x.toFixed(2))} cy={Number(p.y.toFixed(2))} r={p.value > 0 ? 3 : 0} fill="#fff" stroke={color} strokeWidth="2">
           <title>{`${label(p.label)}：${p.value}`}</title>
         </circle>
       ))}

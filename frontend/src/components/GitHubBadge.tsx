@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Tooltip } from 'antd';
-import { StarFilled } from '@ant-design/icons';
+import { GithubOutlined, StarFilled } from '@ant-design/icons';
 
 interface BadgeState {
   repo: string;
@@ -86,12 +86,7 @@ const GitHubBadge: React.FC<Props> = ({ token }) => {
         rel="noopener noreferrer"
         aria-label={`GitHub: ${repo}`}
       >
-        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" className="github-badge-icon">
-          <path
-            fill="currentColor"
-            d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13.28-.13.48-.37.63-.68-.63.02-1.27-.15-1.27-.15-.47-.09-.99.13-1.28.19.05-.26.37-1.28 2.35-1.75-1.06-.34-2.02-.13-2.37-.08-.47-.53-.63-.63-.68 0 0-.01 0-.03-.01-.63.02-1.34.15-1.98.39-.13.04-.49.22-.81.19.08.18.12.58.19.92 0 0 .01 0-.02.08-.14.36-.64 1.03-1.13 1.28-1.42.62-.91.13-2.01-.09-2.29.11.04.02.02.03.05.21.42.76.86 1.15 1.45.52.87.02 1.56-.02 1.73-.06.17-.15.45-.04.74.46.63.95.05 1.36-.02 1.22-.25.73-1.03.42-1.29-.09-.14-.55-.13-.81-.02-.38.06-.8-.04-1.09.03-.24.12-.54.12-.54s1.08-.58 2.23-1.11c-.05-.26-.05-.52-.05-.61 0-.34.25-.84.25-.84s.28-.51.72-.72c0 0 .13-.02.24.02s.24.07.4.2c.13.13.3.33.45.63.02.24.13.47.15.54.02.08-.01.25-.05.38z"
-          />
-        </svg>
+        <GithubOutlined className="github-badge-icon" style={{ fontSize: 15 }} />
         {hasStars && (
           <span className="github-badge-stars">
             <StarFilled style={{ fontSize: 12 }} />
