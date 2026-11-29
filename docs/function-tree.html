@@ -155,22 +155,22 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node">require_token 开关</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：开启后 /echo 与 /ip 无凭据 401、带 JWT 200、/health 200，关闭后恢复 200；/metrics 不受该开关影响（独立门控）</td></tr>
     <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">B · 认证与账户</td></tr>
     <tr><td class="node">登录 / JWT</td><td><span class="pill ok">PASS</span></td><td class="ev">POST /api/login 返回 token；未带 token 的 12 个受保护端点全部 401</td></tr>
-    <tr><td class="node">角色 admin / viewer</td><td><span class="pill ok">COVERED</span></td><td class="ev">users_test / hardening 覆盖；viewer 访问 admin 路由被拒</td></tr>
-    <tr><td class="node">改密</td><td><span class="pill ok">COVERED</span></td><td class="ev">/api/me/password，users_timing_test 覆盖等时性</td></tr>
+    <tr><td class="node">角色 admin / viewer</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：viewer 可读 <code>/api/logs</code>、<code>/api/config</code>、<code>/api/system</code>（200），写配置、建用户、读用户列表、清日志全部 403</td></tr>
+    <tr><td class="node">改密</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：旧密码错 → 400；正确 → 200；新密码可登录、旧密码 401。已签发令牌在过期前仍有效（文档明示的行为）</td></tr>
     <tr><td class="node">密码重置 / 兑换</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：管理员签发一次性令牌（MCP 与管理端点两条路径），兑换后原口令失效；限流中间件独立于登录限流。离线找回（<code>-reset-password</code>）走本地数据库访问，不经网络</td></tr>
-    <tr><td class="node">注册 / 初始化向导</td><td><span class="pill ok">COVERED</span></td><td class="ev">authThrottle 限流；setup 状态接口公开</td></tr>
-    <tr><td class="node">认证限流</td><td><span class="pill ok">COVERED</span></td><td class="ev">authThrottleMiddleware / resetThrottle 有测试</td></tr>
+    <tr><td class="node">注册 / 初始化向导</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：重复初始化 409；注册默认 403，开启后新账号为 <b>viewer</b> 且访问 admin 端点 403；用户名不合法时 400 并给出规则</td></tr>
+    <tr><td class="node">认证限流</td><td><span class="pill ok">PASS</span></td><td class="ev">实测见上方「身份限流」：<code>(client, account)</code> 10 次 + 客户端合计 30 次，只计失败</td></tr>
     <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">C · IP 情报</td></tr>
-    <tr><td class="node">查询 / 批量 100 条</td><td><span class="pill ok">COVERED</span></td><td class="ev">ip_lookup_api 87%；64KB 体限</td></tr>
-    <tr><td class="node">提供者链 / 优先级 / 回退</td><td><span class="pill ok">COVERED</span></td><td class="ev">ip_providers 84%；iplookup 83%</td></tr>
+    <tr><td class="node">查询 / 批量 100 条</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：单查返回 ASN/城市；批量恰好 100 条 200，101 条 400 <code>too many addresses: 101 (max 100)</code></td></tr>
+    <tr><td class="node">提供者链 / 优先级 / 回退</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：ipinfo(5)/ipapi(10)/ipwhois(20) 按优先级排列；禁用最高优先级后仍返回完整 ASN/城市，全部禁用后依然有结果（内置表 + 缓存回退）</td></tr>
     <tr><td class="node">SSRF 防护（safeurl）</td><td><span class="pill ok">PASS</span></td><td class="ev">实测两处出站：webhook 投递与数据集 remote provider 均被拒（<code>refusing to dial 127.0.0.1</code>），公网目标放行；拦截发生在<b>投递时</b>而非仅保存时，重定向不跟随</td></tr>
     <tr><td class="node">连接类型判定</td><td><span class="pill ok">PASS</span></td><td class="ev">已修性能：<code>Classify</code> 每次线性扫描 14,804 条前缀（命中 <b>63 µs</b>/未命中 <b>191 µs</b>），而它跑在<b>每个</b>回显请求上；改按首字节分桶的索引后命中 <b>59 ns</b>、未命中 <b>1.7 µs</b>（约 1000×/110×），索引与线性扫描在 5,600 个边界地址上逐一对拍一致</td></tr>
-    <tr><td class="node">地理定位</td><td><span class="pill ok">COVERED</span></td><td class="ev">ip_geo 57.8%，geo 基准有文档</td></tr>
+    <tr><td class="node">地理定位</td><td><span class="pill ok">PASS</span></td><td class="ev">实测四地区：US/圣何塞、AU/布里斯班、CN/济南、ZA/约翰内斯堡；私有与回环地址 <code>geo_source=local</code>，<b>不发起外呼</b></td></tr>
     <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">D · 数据源与指纹库</td></tr>
-    <tr><td class="node">数据集引擎 / 同步</td><td><span class="pill ok">COVERED</span></td><td class="ev">datasets 86%；沙箱命名有测试</td></tr>
-    <tr><td class="node">JA4 指纹库 / 搜索 / 统计</td><td><span class="pill ok">COVERED</span></td><td class="ev">ja4db 89.6%；/api/ja4/stats 实测 1589 条、319752 观测</td></tr>
+    <tr><td class="node">数据集引擎 / 同步</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：4 个数据集（datacenter 14,804、orgs 41、ja4 1,589、residential 100 条）；<code>sync</code> 同步返回 200；数据集 provider 的 SSRF 校验在前文已验证</td></tr>
+    <tr><td class="node">JA4 指纹库 / 搜索 / 统计</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：搜索 <code>t13d1516h2</code> 命中 Chrome（观测数 35,849，置信 0.95）；统计显示 1,589 条 / 319,752 观测</td></tr>
     <tr><td class="node">HTTP/2 指纹</td><td><span class="pill ok">PASS</span></td><td class="ev">真实 h2 客户端（<code>curl --http2</code>）经 TLS 访问返回完整指纹：<code>settings=3:100,4:10485760,2:0</code>、伪头顺序 <code>:method,:scheme,:authority,:path</code>；新增测试覆盖连接级管线（Read 透传并记录、非 h2 流量不误判、超长缓冲不失控）与 <code>h2ConnHook</code> 端到端</td></tr>
-    <tr><td class="node">客户端识别 + UA 伪装</td><td><span class="pill ok">COVERED</span></td><td class="ev">clientid 81.3%</td></tr>
+    <tr><td class="node">客户端识别 + UA 伪装</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：curl / python-requests / Go net/http / Chrome 均正确识别；<b>声称 Chrome 但 TLS 指纹为 curl</b> 时判为 curl 且 <code>spoofed=true</code>（置信 0.88）</td></tr>
     <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">E · 可观测</td></tr>
     <tr><td class="node">查询日志 / 已存视图</td><td><span class="pill ok">PASS</span></td><td class="ev">/api/logs 返回记录；/api/views 列表</td></tr>
     <tr><td class="node">审计日志 / CSV 导出</td><td><span class="pill ok">PASS</span></td><td class="ev">/api/audit 200；audit export 路由存在</td></tr>
@@ -193,7 +193,7 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
 <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">G · 控制台（21 页）</td></tr>
     <tr><td class="node">登录 / 初始化 / 鉴权外壳</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：<code>#username</code>/<code>#password</code> 登录跳转 /ui，侧栏与账户页显示真实角色、会话剩余、最近登录</td></tr>
     <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">H · 运行形态</td></tr>
-    <tr><td class="node">Lite 模式（无库）</td><td><span class="pill ok">COVERED</span></td><td class="ev">CI 双路径 smoke：/ui/ 404、无 db 文件</td></tr>
+    <tr><td class="node">Lite 模式（无库）</td><td><span class="pill ok">PASS</span></td><td class="ev">全新目录实测：<code>/ip</code> JSON 与 text 均 200，<code>/ui/</code> 与 <code>/api</code>、<code>/api/</code> 均 404，<b>目录里只有 log、无任何 .db/.db-wal/.db-shm</b></td></tr>
     <tr><td class="node">子路径挂载</td><td><span class="pill ok">PASS</span></td><td class="ev">实测 / 返回 302 且 Location 为相对 <code>ui/</code>（绝对路径会在反代前缀下丢前缀）；subpath_test 覆盖</td></tr>
     <tr><td class="node">TLS 证书来源</td><td><span class="pill ok">PASS</span></td><td class="ev">已修：<code>writeFileNoFollow</code> 用 <code>O_EXCL</code> 拒绝跟随预置链接、删除该条目（绝不删其目标）并有限次重试；写失败只告警并继续用内存证书。用 <code>nobody</code> 预置链接的写穿攻击已无法成功</td></tr>
     <tr><td class="node">容器镜像 / 发布流水线</td><td><span class="pill ok">PASS</span></td><td class="ev">2026-11-28 实测：发布、匿名拉取、启动、retain 清理全绿</td></tr>
