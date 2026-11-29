@@ -75,7 +75,7 @@ var endpointDocs = []endpointDoc{
 	{"GET", "/api/github", "仓库星标徽章（缓存）", "运维", "user"},
 	{"GET", "/api/endpoints", "端点的可读目录（本页数据源）", "运维", "user"},
 	{"GET", "/api/system/environment", "非敏感环境配置", "运维", "admin"},
-	{"GET", "/api/system/backup", "下载 SQLite 备份（含明文 api_token / jwt_secret，按密钥保管）", "运维", "admin"},
+	{"GET", "/api/system/backup", "下载 SQLite 备份；加 ?encrypt=1 则用 AES-256-GCM 密封（密钥由签名密钥派生）。未加密的备份含明文 api_token / jwt_secret，须按密钥保管", "运维", "admin"},
 	{"POST", "/api/system/purge-logs", "按保留期清理日志", "运维", "admin"},
 	{"POST", "/api/system/rotate-jwt", "轮换签名密钥并失效会话", "运维", "admin"},
 	{"GET", "/api/export/users.csv", "导出账号 CSV", "运维", "admin"},

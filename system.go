@@ -1,7 +1,13 @@
 package main
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -170,10 +176,59 @@ func backupHandler(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	st, _ := f.Stat()
 	filename := "echo-server-backup-" + time.Now().Format("20060102-150405") + ".db"
+
+	// A backup is a complete database and therefore carries api_token and
+	// jwt_secret in clear (see the comment above this file's handlers). An
+	// operator who has to move it out of their own storage should be able to ask
+	// for it encrypted: with ?encrypt=1 the snapshot is sealed with AES-256-GCM
+	// under a key derived from the server's signing secret, and only this server
+	// can open it again.
+	if truthy(r.URL.Query().Get("encrypt")) {
+		if err := serveEncryptedBackup(w, r, f, filename); err != nil {
+			http.Error(w, "backup encryption failed: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", "attachment; filename="+filename)
 	RecordAudit(r, "system.backup", filename, "")
 	http.ServeContent(w, r, filename, st.ModTime(), f)
+}
+
+// serveEncryptedBackup streams the snapshot sealed with AES-256-GCM. The key is
+// HKDF-derived from the server signing secret, so the file is useless to anyone
+// who merely holds it: restoring needs the same server secret.
+func serveEncryptedBackup(w http.ResponseWriter, r *http.Request, src *os.File, filename string) error {
+	plain, err := io.ReadAll(src)
+	if err != nil {
+		return err
+	}
+	key, err := hkdf.Key(sha256.New, getJWTSecret(), nil, "echo-server-backup-v1", 32)
+	if err != nil {
+		return err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return err
+	}
+	sealed := gcm.Seal(nonce, nonce, plain, nil)
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", "attachment; filename="+strings.TrimSuffix(filename, ".db")+".db.enc")
+	w.Header().Set("X-Echo-Backup-Cipher", "aes-256-gcm/hkdf-sha256")
+	RecordAudit(r, "system.backup", filename+" (encrypted)", "")
+	_, err = w.Write(sealed)
+	return err
 }
 
 func userName(r *http.Request) string {

@@ -57,6 +57,17 @@ leaves on the next run without anyone editing the tool. The exemptions
 endpoints whose happy path needs a real resource) are listed in the tool with a
 reason each, so a green run is an honest one rather than a filtered one.
 
+## Backup confidentiality
+
+`GET /api/system/backup` returns a complete database, which is what makes it
+restorable - and therefore contains `api_token` and `jwt_secret` in clear.
+`?encrypt=1` seals the snapshot with AES-256-GCM under a key HKDF-derived from
+the server signing secret, so a file that leaves the operator's storage is
+useless without that secret. Verified end to end: the unencrypted download is a
+valid SQLite file with the secrets in clear, the encrypted one is opaque binary
+(no `SQLite format` header) and round-trips to the exact bytes with the same
+secret.
+
 ## Closed this round
 
 - **Credential throttle keyed only on the client address.** Ten failed logins
