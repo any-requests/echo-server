@@ -267,4 +267,16 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node">CL+TE 请求</td><td><span class="pill ok">PASS</span></td><td class="ev">语义已测试固定：生产配置下按 TE 处理、丢弃 CL（<code>cl=-1</code>），与前置代理需一致；缺失 Host 返回 400。依赖若改成同时采纳两个头，测试会先红</td></tr>
   </tbody>
 </table>
+<h2><span class="id">SCOPE</span>账号隔离（本轮新增）</h2>
+<p class="sect-note">上一轮证明"能调用"，这一轮问"调用错了会怎样"。以下四个都是真实可复现的越权，均已修复并带回归测试。</p>
+<table>
+  <thead><tr><th style="width:24%">缺陷</th><th style="width:9%">状态</th><th>证据与修法</th></tr></thead>
+  <tbody>
+    <tr><td class="node">配置写入无键白名单</td><td><span class="pill ok">已修</span></td><td class="ev">实测 <code>{"jwt_secret":"attacker"}</code> 与未知键各得 200 且落库。改为只接受设置页拥有的键，出现任何陌生键则整请求 400；另加测试保证 GET 暴露的每个键都可写</td></tr>
+    <tr><td class="node">审计日志跨账号可读</td><td><span class="pill ok">已修</span></td><td class="ev">实测 viewer 能读到管理员的 <code>config.update</code>/<code>user.create</code>，<code>?username=rev</code> 还能越权过滤。非管理员现被强制锁定到本人</td></tr>
+    <tr><td class="node">保存视图跨账号可见/可删/可覆盖</td><td><span class="pill ok">已修</span></td><td class="ev">实测 B 列出并删除了 A 的私有视图；根因还有 schema 的 <code>UNIQUE(page,name)</code> 不含 owner，同名保存会覆盖他人。改为按 owner 过滤 + 删除 404 + <code>UNIQUE(page,name,username)</code>，并做了保留数据的条件迁移</td></tr>
+    <tr><td class="node">通知可被任意账号清空</td><td><span class="pill ok">已修</span></td><td class="ev">实测 viewer 的 <code>{"all":true}</code> 得 200、<code>DELETE ?all=1</code> 得 204，管理员侧未读数归零。读取保持开放，处置改为仅管理员</td></tr>
+  </tbody>
+</table>
+<p class="sect-note" style="margin-top:10px">同时验证<b>没有</b>缺陷的面：API key 与 webhook 对 viewer 全部 403；用户管理（建/改/删、自我提权）全部 403；最后管理员的删除/降级/禁用三种自锁操作均 400 且管理员仍可用；并发建同名 key 只有一个 200、其余 409；备份是完整可用的 SQLite（10 表、<code>integrity_check ok</code>）；<code>purge-logs</code> 的 days≤0 为 400；<code>rotate-jwt</code> 后旧 token 401、新 token 200。</p>
 </div>
