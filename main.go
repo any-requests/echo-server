@@ -164,8 +164,14 @@ func main() {
 
 	certFile := "/tmp/echo-server.crt"
 	keyFile := "/tmp/echo-server.key"
-	os.WriteFile(certFile, certPEM, 0644)
-	os.WriteFile(keyFile, keyPEM, 0600)
+	// A predictable /tmp name is plantable by another local user; a bare os.WriteFile
+	// follows the link and overwrites that user's file with this server's key.
+	if err := writeFileNoFollow(certFile, certPEM, 0644); err != nil {
+		log.Printf("warning: could not write %s: %v (HTTPS still uses the in-memory cert)", certFile, err)
+	}
+	if err := writeFileNoFollow(keyFile, keyPEM, 0600); err != nil {
+		log.Printf("warning: could not write %s: %v (HTTPS still uses the in-memory key)", keyFile, err)
+	}
 
 	cert, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil {
