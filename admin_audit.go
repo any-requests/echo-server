@@ -338,7 +338,23 @@ func notificationHandler(w http.ResponseWriter, r *http.Request) {
 		var unread int
 		_ = db.QueryRow(`SELECT COUNT(*) FROM notifications WHERE read = 0`).Scan(&unread)
 		writeJSON(w, map[string]any{"items": out, "unread": unread})
-	case http.MethodPost:
+	case http.MethodPost, http.MethodDelete:
+		// Notifications are a shared operator queue: a viewer may read them
+		// (GET) but marking them read or clearing them is an operational
+		// action that hides events from the admin who acts on them.
+		if u := currentUser(r); u == nil || u.Role != RoleAdmin {
+			http.Error(w, "notifications are managed by an admin", http.StatusForbidden)
+			return
+		}
+		if r.Method == http.MethodDelete {
+			if r.URL.Query().Get("all") == "1" {
+				_, _ = db.Exec(`DELETE FROM notifications`)
+			} else {
+				_, _ = db.Exec(`DELETE FROM notifications WHERE read = 1`)
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		var req struct {
 			ID  int64 `json:"id"`
 			All bool  `json:"all"`
@@ -359,13 +375,6 @@ func notificationHandler(w http.ResponseWriter, r *http.Request) {
 			_, _ = db.Exec(`UPDATE notifications SET read = 1 WHERE id = ?`, req.ID)
 		}
 		writeJSON(w, map[string]string{"status": "ok"})
-	case http.MethodDelete:
-		if r.URL.Query().Get("all") == "1" {
-			_, _ = db.Exec(`DELETE FROM notifications`)
-		} else {
-			_, _ = db.Exec(`DELETE FROM notifications WHERE read = 1`)
-		}
-		w.WriteHeader(http.StatusNoContent)
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
