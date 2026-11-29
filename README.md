@@ -319,6 +319,10 @@ All knobs are optional. Resolution order: **query param > header > admin default
 curl -k https://HOST:23232/echo
 
 # only what you need, as text — smallest response
+# X-Forwarded-For simulates a caller here. It is only believed when the TCP peer
+# is a trusted proxy, and by default only loopback is. Run this from the server
+# itself, or add the proxy in front of you to `trusted_proxies`; from a remote
+# direct client the header is ignored and the real address is echoed.
 curl -k -H 'X-Forwarded-For: 8.8.8.8' \
   'https://HOST:23232/echo?format=text&fields=ip.country,ip.city,ip.latitude,ip.longitude,ip.connection_type'
 # ip.city=San Jose
