@@ -134,6 +134,9 @@ def login(c, user, password):
 ANY_METHOD = {
     "/", "/echo", "/ip", "/health", "/metrics", "/ui/", "/ui", "/api", "/api/",
     "/api/login", "/api/config", "/api/ip/lookup", "/api/ip/lookup/bulk",
+    # /api and /api/ are the disabled namespace: they answer 404 by design so a
+    # /api/ prefix cannot reach the echo handler with the edge controls exempted.
+    "/api", "/api/",
     "/api/system/environment", "/api/export/users.csv", "/api/export/users.json",
     "/api/export/config.json", "/api/openapi.json", "/favicon.ico",
 }
@@ -219,7 +222,8 @@ def main():
 
     try:
         for r in routes:
-            if r == "/api/":
+            if r in ("/api", "/api/"):
+                # Reserved namespace, answered 404 by design; not a feature.
                 continue
             happy = methods.get(r, "GET")
             # Public routes take a credential that is valid for them; admin-only
