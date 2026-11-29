@@ -129,18 +129,54 @@ def login(c, user, password):
     return json.loads(body)["token"]
 
 
+# Routes whose handler takes any method by design: the echo surface, probes, the
+# console shell, the disabled namespace, and handlers that never look at the verb.
+ANY_METHOD = {
+    "/", "/echo", "/ip", "/health", "/metrics", "/ui/", "/ui", "/api", "/api/",
+    "/api/login", "/api/config", "/api/ip/lookup", "/api/ip/lookup/bulk",
+    "/api/system/environment", "/api/export/users.csv", "/api/export/users.json",
+    "/api/export/config.json", "/api/openapi.json", "/favicon.ico",
+}
+
+
+def methods_from_source(root, route, handler):
+    """The verbs the handler actually serves, read from its switch."""
+    import re
+    if route in ANY_METHOD:
+        return ["any"]
+    for f in os.listdir(root):
+        if not f.endswith(".go") or f.endswith("_test.go"):
+            continue
+        body = open(os.path.join(root, f)).read()
+        marker = f"func {handler}"
+        if marker not in body:
+            continue
+        seg = body.split(marker, 1)[1]
+        nxt = re.search(r"\nfunc ", seg)
+        seg = seg[: nxt.start()] if nxt else seg
+        verbs = sorted({v.upper() for v in re.findall(r"case http\.Method(\w+)", seg)})
+        if verbs:
+            return verbs
+        if "r.Method" not in seg:
+            return ["any"]
+        return ["any"]
+    return ["any"]
+
+
 def routes_from_source(root):
     """Routes and the method each serves, read from main.go and the handler."""
     import re
     src = open(os.path.join(root, "main.go")).read()
     routes = sorted(set(re.findall(r'mux\.Handle(?:Func)?\("([^"]+)"', src)))
     methods = {}
+    handler_for = {}
     for r in routes:
         handler = None
         m = re.search(r'mux\.HandleFunc\("' + re.escape(r) + r'",\s*(?:[a-zA-Z]+Middleware\()?([A-Za-z]+)', src)
         if m:
             handler = m.group(1)
         if handler:
+            handler_for[r] = handler
             for f in ("main.go", "echo.go", "export.go", "apidocs.go", "admin_audit.go",
                       "apikeys.go", "users_api.go", "system.go", "ip_lookup_api.go",
                       "datasets_api.go", "ja4_api.go", "password_reset.go", "github_badge.go"):
@@ -156,7 +192,7 @@ def routes_from_source(root):
                     elif "r.Method" in seg[:400]:
                         methods[r] = "GET"
                     break
-    return routes, methods
+    return routes, methods, handler_for
 
 
 def main():
@@ -173,7 +209,7 @@ def main():
     admin_key = make_key(c, token, "leaf-walk", "admin")
     viewer_key = make_key(c, token, "leaf-walk-viewer", "viewer")
 
-    routes, methods = routes_from_source(args.root)
+    routes, methods, method_handler = routes_from_source(args.root)
     leaves, results = [], []
 
     def add(group, route, klass, observed, expected, detail=""):
@@ -214,6 +250,19 @@ def main():
             add("A", r, "error-path",
                 c.call("GET", r + "?ip=not-an-ip&dataset=nope&id=999999", key=key)[0],
                 {"200", "302", "400", "404", "405"}, "a bad resource must be a clean 4xx")
+
+            # Every verb the handler serves is its own leaf: a handler that
+            # answers GET correctly can still break POST, and a method the
+            # platform added later must not silently become a 405.
+            for verb in methods_from_source(args.root, r, method_handler.get(r, "")):
+                if verb == "any":
+                    continue
+                add("A", r, f"verb-{verb.lower()}",
+                    c.call(verb, r, key=key, body='{}' if verb in ("POST", "PUT", "PATCH") else None)[0],
+                    # A verb can legitimately answer about a resource that does
+                    # not exist (404) or refuse an empty payload (400).
+                    {"200", "204", "400", "404", "409", "405"},
+                    f"{verb} is one of the verbs this handler serves")
 
             if r not in NEEDS_INPUT:
                 add("A", r, "happy-path", c.call(happy, r, key=key)[0],

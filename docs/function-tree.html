@@ -217,6 +217,22 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
   </tbody>
 </table>
 <h3 class="qs-title" style="font-family:var(--serif);font-weight:600;font-size:1.16rem;margin:26px 0 4px">安全专项叶子</h3>
+<h3 style="font-family:var(--serif);font-weight:600;font-size:1.16rem;margin:26px 0 4px">逐方法叶子（新增 36 个）</h3>
+<p class="sect-note">每个端点真实的<b>方法集合</b>由处理函数的 <code>switch</code> 读出，每个方法各算一个叶子：<code>/api/apikeys</code> 的 GET/POST/PATCH/DELETE、<code>/api/users</code> 的 GET/POST/DELETE 等。功能叶子因此从 226 增至 <b>262</b>，全部通过。</p>
+
+<h3 style="font-family:var(--serif);font-weight:600;font-size:1.16rem;margin:26px 0 4px">交互叶子（19 个）</h3>
+<p class="sect-note">渲染成功不等于控件可用。<code>tools/console-interactions.py</code> 在真实 Chromium 里逐页触发一个操作并检查可观察的变化：<b>19 个叶子 0 失败</b>。</p>
+<table>
+  <thead><tr><th style="width:22%">类</th><th style="width:8%">叶子</th><th>判定</th></tr></thead>
+  <tbody>
+    <tr><td class="node">弹出层</td><td><span class="pill ok">6</span></td><td class="ev">快速跳转 / 新建 Webhook / 添加 Provider 等点击后必须出现 <code>dialog|drawer|modal</code>，否则视为"点了没反应"</td></tr>
+    <tr><td class="node">开关与下拉</td><td><span class="pill ok">5</span></td><td class="ev"><code>ant-switch</code> 的 <code>aria-checked</code> 必须真的翻转；<code>ant-select</code> 必须弹出下拉</td></tr>
+    <tr><td class="node">输入与填充</td><td><span class="pill ok">4</span></td><td class="ev">输入后 <code>input_value()</code> 必须等于输入值；"填入示例"必须真的写入 textarea</td></tr>
+    <tr><td class="node">标签页与刷新</td><td><span class="pill ok">4</span></td><td class="ev">切 tab 后 <code>role=tab</code> 选中态变化；刷新/同步允许内容不变（正确结果就是不变）</td></tr>
+  </tbody>
+</table>
+<p class="sect-note">工具会复用同一个浏览器与一次登录：按叶子登录会吃掉凭据预算（15 分钟 30 次），把遍历本身变成 DoS。浏览器崩死时才重建并重试该叶子一次。</p>
+
 <p class="sect-note">路由级遍历回答不了"能不能越权、能不能注入、会不会泄露"。第二组叶子按类覆盖这些，工具 <code>tools/security-leaves.py</code>，**17 个叶子 0 失败**：</p>
 <table>
   <thead><tr><th style="width:18%">类</th><th style="width:8%">叶子</th><th>结论</th></tr></thead>
