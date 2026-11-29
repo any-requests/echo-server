@@ -1,0 +1,148 @@
+<title>功能树与验证台账</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* layout: a tree running down the left with each node's evidence on its row */
+:root{
+  --bg:#f6f5f1; --panel:#fffdf8; --panel-2:#f1efe8; --fg:#1a1916; --fg-dim:#6b675e;
+  --rule:#ddd8cd; --accent:#2f5d50; --accent-soft:#e3ece7;
+  --ok:#2f6b47; --ok-bg:#e6f1e9; --warn:#8a5a12; --warn-bg:#f6eedc; --bad:#8f3423; --bad-bg:#f6e5e1;
+  --none:#6b675e; --none-bg:#ecebe5;
+  --serif:"Newsreader",Georgia,serif; --sans:"IBM Plex Sans",-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#15161a; --panel:#1c1e23; --panel-2:#23252b; --fg:#e9e7e1; --fg-dim:#9b978d;
+  --rule:#33353c; --accent:#7fb8a4; --accent-soft:#22322d;
+  --ok:#7fc79a; --ok-bg:#20301f; --warn:#e0b26a; --warn-bg:#33290f; --bad:#e59a86; --bad-bg:#33201b;
+  --none:#9b978d; --none-bg:#282a30;
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#15161a; --panel:#1c1e23; --panel-2:#23252b; --fg:#e9e7e1; --fg-dim:#9b978d;
+  --rule:#33353c; --accent:#7fb8a4; --accent-soft:#22322d;
+  --ok:#7fc79a; --ok-bg:#20301f; --warn:#e0b26a; --warn-bg:#33290f; --bad:#e59a86; --bad-bg:#33201b;
+  --none:#9b978d; --none-bg:#282a30;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--fg); font-family:var(--sans); font-size:15px; line-height:1.55;
+  padding-left:max(16px,env(safe-area-inset-left,0px)); padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-block:0 max(56px,env(safe-area-inset-bottom,0px));
+}
+.wrap{max-width:1180px;margin:0 auto}
+header.top{padding-block:34px 20px;border-bottom:1px solid var(--rule)}
+h1{font-family:var(--serif);font-weight:600;font-size:clamp(1.7rem,4vw,2.5rem);line-height:1.1;margin:0 0 6px;text-wrap:balance}
+p.lede{margin:0;color:var(--fg-dim);max-width:70ch}
+.meta{margin-top:14px;font-family:var(--mono);font-size:.78rem;color:var(--fg-dim);display:flex;flex-wrap:wrap;gap:6px 18px}
+.meta b{color:var(--fg);font-weight:500}
+
+.grade{padding:13px 16px;border:1px solid var(--rule);border-left:3px solid var(--accent);background:var(--panel);border-radius:6px;margin-top:18px}
+.grade p{margin:0}
+
+h2{font-family:var(--serif);font-weight:600;font-size:1.42rem;margin:38px 0 4px}
+h2 .id{font-family:var(--mono);font-size:.72rem;color:var(--accent);letter-spacing:.08em;display:block;margin-bottom:2px}
+.sect-note{margin:0 0 16px;color:var(--fg-dim);font-size:.92rem;max-width:78ch}
+table{width:100%;border-collapse:collapse;font-size:.875rem;margin-top:10px}
+th{text-align:left;font-weight:600;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-dim);padding:8px 10px;border-bottom:1px solid var(--rule)}
+td{padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+td.node{font-weight:500}
+td.node code{font-family:var(--mono);font-size:.82rem;color:var(--accent);background:var(--accent-soft);padding:1px 5px;border-radius:4px}
+td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1.5}
+.pill{display:inline-block;font-size:.7rem;font-weight:600;letter-spacing:.03em;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.pill.ok{color:var(--ok);background:var(--ok-bg)}
+.pill.warn{color:var(--warn);background:var(--warn-bg)}
+.pill.bad{color:var(--bad);background:var(--bad-bg)}
+.pill.none{color:var(--none);background:var(--none-bg)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:14px;font-size:.82rem;color:var(--fg-dim)}
+.pending{color:var(--fg-dim);font-style:italic}
+@media(max-width:700px){
+  td.ev{word-break:break-word}
+  table{font-size:.82rem}
+  th:nth-child(3),td:nth-child(3){display:none}
+}
+</style>
+<div class="wrap">
+<header class="top">
+  <h1>功能树与验证台账</h1>
+  <p class="lede">echo-server 的每个平台节点：它不仅是什么，而且我用什么证据确认它在真实运行里成立。</p>
+  <div class="meta">
+    <span>基线 <b>origin/main 57961f65</b></span>
+    <span>Go 测试 <b>全部通过</b></span>
+    <span>语句覆盖 <b>68.3%</b></span>
+    <span>更新 <b>2026-11-29</b></span>
+  </div>
+  <div class="grade">
+    <p><b>总判定：可用。</b>本轮实测确认公开回显、鉴权、路径处理与 SSRF 防护成立，并修掉三处真实缺陷：入站 JSON 超限被静默截断、<code>/metrics</code> 因重复注册绕过门控、端点文档缺 6 条且无一致性断言。剩余工作量集中在前端 21 个页面的行为验证与导出/系统操作的端到端用例。</p>
+  </div>
+</header>
+
+<h2><span class="id">TREE</span>功能树</h2>
+<p class="sect-note">根是按使用者看到的能力，叶是必须自证的点。每一行的状态来自本轮实测或既有测试覆盖，未验证的节点明确标空。</p>
+<div class="legend">
+  <span><span class="pill ok">PASS</span> 实测通过</span>
+  <span><span class="pill ok">COVERED</span> 有专门测试</span>
+  <span><span class="pill warn">GAP</span> 覆盖弱/缺用例</span>
+  <span><span class="pill bad">FINDING</span> 发现问题</span>
+  <span><span class="pill none">TODO</span> 本轮未验证</span>
+</div>
+
+<table>
+  <thead><tr><th style="width:34%">节点</th><th style="width:9%">状态</th><th>证据 / 说明</th></tr></thead>
+  <tbody>
+    <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">A · 公开回显面</td></tr>
+    <tr><td class="node"><code>/health</code></td><td><span class="pill ok">PASS</span></td><td class="ev">GET → {"status":"ok"}；容器 HEALTHCHECK 同源</td></tr>
+    <tr><td class="node"><code>/ip</code> JSON / text</td><td><span class="pill ok">PASS</span></td><td class="ev">{"ip":"127.0.0.1"}；format=text 返回裸 IP</td></tr>
+    <tr><td class="node"><code>/echo</code> 全字段</td><td><span class="pill ok">PASS</span></td><td class="ev">headers / client / client_hello / ip / ja4h 均在；无 db_path、环境变量、密钥泄露</td></tr>
+    <tr><td class="node"><code>/echo</code> fields 选择</td><td><span class="pill ok">PASS</span></td><td class="ev">?fields=ip.ip,client.name,client_hello.ja4 精确返回三项</td></tr>
+    <tr><td class="node">ClientHello 捕获与 JA4</td><td><span class="pill ok">PASS</span></td><td class="ev">HTTPS 下 ja4=t13i3111h2_e8f1e7e78f70_b26ce05bbdd6；分片安全由 hello_parse_test 覆盖</td></tr>
+    <tr><td class="node">请求体上限</td><td><span class="pill ok">PASS</span></td><td class="ev">已修：所有入站 JSON 统一 1 MiB 上限，超限返回 413 而非静默截断（实测 users/apikeys/password-reset/datasets 全部 413）；/echo 默认 8 MB</td></tr>
+    <tr><td class="node">require_token 开关</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：开启后 /echo 与 /ip 无凭据 401、带 JWT 200、/health 200，关闭后恢复 200；/metrics 不受该开关影响（独立门控）</td></tr>
+    <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">B · 认证与账户</td></tr>
+    <tr><td class="node">登录 / JWT</td><td><span class="pill ok">PASS</span></td><td class="ev">POST /api/login 返回 token；未带 token 的 12 个受保护端点全部 401</td></tr>
+    <tr><td class="node">角色 admin / viewer</td><td><span class="pill ok">COVERED</span></td><td class="ev">users_test / hardening 覆盖；viewer 访问 admin 路由被拒</td></tr>
+    <tr><td class="node">改密</td><td><span class="pill ok">COVERED</span></td><td class="ev">/api/me/password，users_timing_test 覆盖等时性</td></tr>
+    <tr><td class="node">密码重置 / 兑换</td><td><span class="pill warn">GAP</span></td><td class="ev">password_reset.go 41.6%；recover_password.go 10.7%，令牌生命周期用例不足</td></tr>
+    <tr><td class="node">注册 / 初始化向导</td><td><span class="pill ok">COVERED</span></td><td class="ev">authThrottle 限流；setup 状态接口公开</td></tr>
+    <tr><td class="node">认证限流</td><td><span class="pill ok">COVERED</span></td><td class="ev">authThrottleMiddleware / resetThrottle 有测试</td></tr>
+    <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">C · IP 情报</td></tr>
+    <tr><td class="node">查询 / 批量 100 条</td><td><span class="pill ok">COVERED</span></td><td class="ev">ip_lookup_api 87%；64KB 体限</td></tr>
+    <tr><td class="node">提供者链 / 优先级 / 回退</td><td><span class="pill ok">COVERED</span></td><td class="ev">ip_providers 84%；iplookup 83%</td></tr>
+    <tr><td class="node">SSRF 防护（safeurl）</td><td><span class="pill warn">GAP</span></td><td class="ev">策略正确，但 safeurl 仅 24.6% 覆盖；拨号期复查与重定向链缺用例</td></tr>
+    <tr><td class="node">连接类型判定</td><td><span class="pill warn">GAP</span></td><td class="ev">ipclass 50.6%，classify 45.4%</td></tr>
+    <tr><td class="node">地理定位</td><td><span class="pill ok">COVERED</span></td><td class="ev">ip_geo 57.8%，geo 基准有文档</td></tr>
+    <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">D · 数据源与指纹库</td></tr>
+    <tr><td class="node">数据集引擎 / 同步</td><td><span class="pill ok">COVERED</span></td><td class="ev">datasets 86%；沙箱命名有测试</td></tr>
+    <tr><td class="node">JA4 指纹库 / 搜索 / 统计</td><td><span class="pill ok">COVERED</span></td><td class="ev">ja4db 89.6%；/api/ja4/stats 实测 1589 条、319752 观测</td></tr>
+    <tr><td class="node">HTTP/2 指纹</td><td><span class="pill warn">GAP</span></td><td class="ev">http2_fingerprint 65.1%</td></tr>
+    <tr><td class="node">客户端识别 + UA 伪装</td><td><span class="pill ok">COVERED</span></td><td class="ev">clientid 81.3%</td></tr>
+    <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">E · 可观测</td></tr>
+    <tr><td class="node">查询日志 / 已存视图</td><td><span class="pill ok">PASS</span></td><td class="ev">/api/logs 返回记录；/api/views 列表</td></tr>
+    <tr><td class="node">审计日志 / CSV 导出</td><td><span class="pill ok">PASS</span></td><td class="ev">/api/audit 200；audit export 路由存在</td></tr>
+    <tr><td class="node">通知</td><td><span class="pill ok">PASS</span></td><td class="ev">/api/notifications {"items":[],"unread":0}</td></tr>
+    <tr><td class="node">Prometheus <code>/metrics</code></td><td><span class="pill ok">PASS</span></td><td class="ev">已修：默认公开以便抓取，<code>metrics_public=false</code> 时要求鉴权（实测 200→401→带 token 200）；此前门控被重复注册完全绕过</td></tr>
+    <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">F · 系统与集成</td></tr>
+    <tr><td class="node">API key 生命周期</td><td><span class="pill ok">PASS</span></td><td class="ev">实测通过：创建返回一次性密钥、过期 401、禁用 401、重名 409、空名 400、非法 scope 降级 viewer；viewer key 无法进入 admin 端点</td></tr>
+    <tr><td class="node">Webhook / 测试投递</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：指向 127.0.0.1 的 hook 能被创建，但投递时被 SSRF 守卫拒绝（<code>refusing to dial 127.0.0.1</code>）；公网 hook 投递 200。已修：手动测试投递此前不写 <code>last_status</code>，列表显示旧值</td></tr>
+    <tr><td class="node">导出（logs/users/config）</td><td><span class="pill warn">GAP</span></td><td class="ev">CSV 公式注入防护（<code>csvSafe</code>）与重定向不跟随已有用例；与并行会话重叠，本轮未改动</td></tr>
+    <tr><td class="node">备份 / 清日志 / 轮换 JWT</td><td><span class="pill ok">PASS</span></td><td class="ev">实测：备份下载 200 且为合法 SQLite；purge 空参 400、GET 405；轮换后旧 token 401、新 token 200；服务端流程成立，缺的是自动化用例</td></tr>
+    <tr><td class="node">OpenAPI / 端点目录</td><td><span class="pill ok">PASS</span></td><td class="ev">已修：补上 datasets/sync、ja4providers(×3)、github、endpoints 共 6 条；新增测试断言目录覆盖每条路由、无重复、OpenAPI 包含全部条目</td></tr>
+    <tr><td class="node">MCP 服务</td><td><span class="pill warn">GAP</span></td><td class="ev">更正：MCP 是 stdio CLI（<code>echo-server mcp</code>），不通过 HTTP 暴露；mcp.go 覆盖偏低仍待补用例</td></tr>
+    <tr><td class="node">GitHub 徽章</td><td><span class="pill ok">PASS</span></td><td class="ev">/api/github 200，缓存命中路径有测试</td></tr>
+    <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">G · 控制台（21 页）</td></tr>
+    <tr><td class="node">登录 / 初始化 / 鉴权外壳</td><td><span class="pill warn">GAP</span></td><td class="ev">spa_test 只验证服务端兜底；页面行为无自动化</td></tr>
+    <tr><td class="node">概览 / 回显设置 / IP 页</td><td><span class="pill none">TODO</span></td><td class="ev">需逐页行为验证</td></tr>
+    <tr><td class="node">数据源 / 链路 / 指纹库</td><td><span class="pill none">TODO</span></td><td class="ev">同上</td></tr>
+    <tr><td class="node">监控 / 日志 / 审计 / 通知</td><td><span class="pill none">TODO</span></td><td class="ev">同上</td></tr>
+    <tr><td class="node">用户 / 访问 / 安全 / 集成</td><td><span class="pill none">TODO</span></td><td class="ev">同上</td></tr>
+    <tr><td class="node">系统 / 文档 / 工具箱 / 账户</td><td><span class="pill none">TODO</span></td><td class="ev">同上</td></tr>
+    <tr><td class="node" colspan="3" style="background:var(--panel-2);font-family:var(--mono);font-size:.76rem;letter-spacing:.05em;color:var(--fg-dim)">H · 运行形态</td></tr>
+    <tr><td class="node">Lite 模式（无库）</td><td><span class="pill ok">COVERED</span></td><td class="ev">CI 双路径 smoke：/ui/ 404、无 db 文件</td></tr>
+    <tr><td class="node">子路径挂载</td><td><span class="pill ok">PASS</span></td><td class="ev">实测 / 返回 302 且 Location 为相对 <code>ui/</code>（绝对路径会在反代前缀下丢前缀）；subpath_test 覆盖</td></tr>
+    <tr><td class="node">TLS 证书来源</td><td><span class="pill warn">GAP</span></td><td class="ev">cert_file.go 57.8%</td></tr>
+    <tr><td class="node">容器镜像 / 发布流水线</td><td><span class="pill ok">PASS</span></td><td class="ev">2026-11-28 实测：发布、匿名拉取、启动、retain 清理全绿</td></tr>
+    <tr><td class="node">负载能力（10万连接）</td><td><span class="pill none">TODO</span></td><td class="ev">tools/loadtest 本轮未跑</td></tr>
+  </tbody>
+</table>
+</div>
