@@ -106,7 +106,7 @@ func apiKeysHandler(w http.ResponseWriter, r *http.Request) {
 			ExpiresAt string `json:"expires_at"`
 		}
 		if err := decodeJSONBody(r, &req); err != nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
+			writeDecodeError(w, err)
 			return
 		}
 		req.Name = strings.TrimSpace(req.Name)
@@ -141,7 +141,11 @@ func apiKeysHandler(w http.ResponseWriter, r *http.Request) {
 			ID      int64 `json:"id"`
 			Enabled bool  `json:"enabled"`
 		}
-		if err := decodeJSONBody(r, &req); err != nil || req.ID == 0 {
+		if err := decodeJSONBody(r, &req); err != nil {
+			writeDecodeError(w, err)
+			return
+		}
+		if req.ID == 0 {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
@@ -210,7 +214,7 @@ func webhookHandler(w http.ResponseWriter, r *http.Request) {
 			Events string `json:"events"`
 		}
 		if err := decodeJSONBody(r, &req); err != nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
+			writeDecodeError(w, err)
 			return
 		}
 		req.Name = strings.TrimSpace(req.Name)
@@ -238,7 +242,11 @@ func webhookHandler(w http.ResponseWriter, r *http.Request) {
 			ID      int64 `json:"id"`
 			Enabled bool  `json:"enabled"`
 		}
-		if err := decodeJSONBody(r, &req); err != nil || req.ID == 0 {
+		if err := decodeJSONBody(r, &req); err != nil {
+			writeDecodeError(w, err)
+			return
+		}
+		if req.ID == 0 {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
@@ -273,7 +281,11 @@ func webhookTestHandler(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID int64 `json:"id"`
 	}
-	if err := decodeJSONBody(r, &req); err != nil || req.ID == 0 {
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	if req.ID == 0 {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}

@@ -186,7 +186,7 @@ func environmentHandler(w http.ResponseWriter, r *http.Request) {
 		"require_token", "allow_registration", "enable_online_geo", "geo_provider",
 		"geo_cache_ttl", "default_format", "maintenance_mode", "maintenance_message",
 		"ip_allowlist", "ip_denylist", "rate_limit_per_min", "cors_origins",
-		"security_headers", "body_limit_kb", "log_retention_days",
+		"security_headers", "body_limit_kb", "log_retention_days", "metrics_public",
 		"site_name", "site_description", "timezone", "locale", "density",
 	}
 	out := map[string]string{}

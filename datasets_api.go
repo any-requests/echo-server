@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -146,8 +145,8 @@ func datasetsHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodPost:
 		var req providerRequest
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
-			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
+		if err := decodeJSONBody(r, &req); err != nil {
+			writeDecodeError(w, err)
 			return
 		}
 		st, err := d.Upsert(req.toConfig())
@@ -254,8 +253,8 @@ func ja4providersHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, d.ListStatuses())
 	case http.MethodPost:
 		var req providerRequest
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
-			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
+		if err := decodeJSONBody(r, &req); err != nil {
+			writeDecodeError(w, err)
 			return
 		}
 		st, err := d.Upsert(req.toConfig())
