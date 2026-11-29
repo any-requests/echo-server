@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -213,11 +214,22 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+	client := tcpPeer(r)
+	// Two budgets, both failure-only: the (client, account) pair stops a
+	// focused guessing run, and the client's total across all accounts stops a
+	// spray. Neither charges a successful or merely attempted login, so a
+	// legitimate user sharing the proxy address is never locked out by
+	// someone else's failures.
+	if blocked, retry := authFailureBudgetExceeded(client, req.Username); blocked {
+		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+		http.Error(w, "too many failed attempts for this account from this client; retry later", http.StatusTooManyRequests)
+		return
+	}
 	u, err := AuthenticateUser(req.Username, req.Password)
 	if err != nil {
-		// Only failures burn the tighter credential budget, so a user who logs
-		// in repeatedly is never locked out.
-		authThrottleRecord(tcpPeer(r), true)
+		// Only an actual failure is charged, and only to the pair and the client,
+		// never to an account the caller did not name.
+		authRecordFailure(client, req.Username)
 		http.Error(w, "invalid username or password", http.StatusUnauthorized)
 		return
 	}
