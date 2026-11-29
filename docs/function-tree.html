@@ -227,6 +227,18 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
     <tr><td class="node">throttle</td><td><span class="pill warn">2</span></td><td class="ev">失败预算确实触发 429；但按<b>客户端 IP</b> 计数，同一代理后全站共用一个预算（策略级别，见 FINDINGS）</td></tr>
   </tbody>
 </table>
+<h3 style="font-family:var(--serif);font-weight:600;font-size:1.16rem;margin:26px 0 4px">性能叶子</h3>
+<p class="sect-note">工具 <code>tools/perf-leaves.py</code>，<b>7 个叶子 0 失败</b>（本机实测）：</p>
+<table>
+  <thead><tr><th style="width:24%">叶子</th><th style="width:10%">结果</th><th>预算</th></tr></thead>
+  <tbody>
+    <tr><td class="node"><code>/ip</code> 延迟</td><td><span class="pill ok">PASS</span></td><td class="ev">p50 <b>0.64 ms</b>、p99 <b>3.19 ms</b>（预算 &lt; 8 / &lt; 40 ms）</td></tr>
+    <tr><td class="node"><code>/echo</code> 延迟</td><td><span class="pill ok">PASS</span></td><td class="ev">p50 <b>1.13 ms</b>、p99 <b>4.16 ms</b></td></tr>
+    <tr><td class="node">超大请求体</td><td><span class="pill ok">PASS</span></td><td class="ev">9 MB 请求体 → <b>413</b>，不被缓冲</td></tr>
+    <tr><td class="node">慢客户端</td><td><span class="pill ok">PASS</span></td><td class="ev">半发送的 POST 挂着时，<code>/ip</code> 仍在 0 ms 内返回 200</td></tr>
+    <tr><td class="node">内存</td><td><span class="pill ok">PASS</span></td><td class="ev">300 次请求后 RSS 仅 +12 KB</td></tr>
+  </tbody>
+</table>
 <p class="sect-note" style="margin-top:12px">复现：<code>./tools/leaf-walk.py --base http://127.0.0.1:23231 --user admin --password '…' --report leaves.json</code>，以及 <code>./tools/security-leaves.py http://127.0.0.1:23231 admin '…'</code>。需要真实实例与管理员账号；工具会自建一次性密钥并在结束时删除。任何叶子不绿则非零退出，可进 CI。</p>
 
 <h2><span class="id">FINDINGS</span>叶子遍历发现的安全缺陷</h2>
