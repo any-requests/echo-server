@@ -202,13 +202,28 @@ func auditHandler(w http.ResponseWriter, r *http.Request) {
 	q := `SELECT id, ts, username, action, target, detail, ip FROM audit_log`
 	var args []any
 	var where []string
-	if v := strings.TrimSpace(r.URL.Query().Get("action")); v != "" {
-		where = append(where, "action LIKE ?")
-		args = append(args, v+"%")
-	}
-	if v := strings.TrimSpace(r.URL.Query().Get("username")); v != "" {
+	// The trail records who did what, from which address. A viewer may read
+	// their own entries but not everyone else's activity (operators, IPs,
+	// targets), and cannot widen the query with a username filter: the account
+	// they may see is always their own. Admins keep the full view and filters.
+	viewer := ""
+	if u := currentUser(r); u == nil || u.Role != RoleAdmin {
+		if u == nil {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		viewer = strings.ToLower(u.Username)
 		where = append(where, "username = ?")
-		args = append(args, strings.ToLower(v))
+		args = append(args, viewer)
+	} else {
+		if v := strings.TrimSpace(r.URL.Query().Get("action")); v != "" {
+			where = append(where, "action LIKE ?")
+			args = append(args, v+"%")
+		}
+		if v := strings.TrimSpace(r.URL.Query().Get("username")); v != "" {
+			where = append(where, "username = ?")
+			args = append(args, strings.ToLower(v))
+		}
 	}
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
