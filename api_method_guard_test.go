@@ -50,9 +50,12 @@ func TestNotificationPostRequiresAValidBody(t *testing.T) {
 		{`{"id":1}`, http.StatusOK},
 		{`{"all":true}`, http.StatusOK},
 	}
+	// Marking notifications read is an admin action (a viewer gets 403, tested
+	// separately); this test is about the body, so it runs as an admin.
+	admin := &User{Username: "admin", Role: RoleAdmin}
 	for _, c := range cases {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/api/notifications", strings.NewReader(c.body))
+		req := withUser(httptest.NewRequest(http.MethodPost, "/api/notifications", strings.NewReader(c.body)), admin)
 		notificationHandler(rec, req)
 		if rec.Code != c.want {
 			t.Errorf("body %q answered %d, want %d", c.body, rec.Code, c.want)
