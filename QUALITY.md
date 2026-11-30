@@ -9,7 +9,7 @@ prints one JSON line so a run can be compared with the previous one.
 | `tools/leaf-walk.py` | 262 | Does every route answer every behaviour class correctly (method guard, auth, malformed body, error path, happy path), **and does every verb it serves actually work**? |
 | `tools/security-leaves.py` | 17 | Can a viewer escalate, can the filters be injected, does a public response leak, does the credential budget stop? |
 | `tools/perf-leaves.py` | 7 | Tail latency, oversized-body refusal, slow-client isolation, RSS growth |
-| `tools/console-interactions.py` | 19 | Does every console control do what it says: dialogs open, switches flip, inputs take text, tabs switch? |
+| `tools/console-interactions.py` | 77 | Does every console control do what it says: dialogs open, switches flip, inputs take text, tabs switch? |
 
 **Build the frontend before running the Go suite.** `frontend/dist/` is
 git-ignored, so a checkout without a build embeds a stale (or absent) UI and
@@ -43,7 +43,7 @@ Each tool creates its own throwaway API keys (so the login throttle is never
 in play) and removes them afterwards. `perf-leaves.py` takes the server's PID so
 it can read RSS; without one the memory leaf is skipped.
 
-`console-interactions.py` logs in once and reuses the token for all 19 leaves:
+`console-interactions.py` logs in once and reuses the token for all its leaves:
 one login per leaf would spend the credential budget (30 per 15 minutes) on the
 walk itself. If a Chromium process dies mid-walk it is restarted and the leaf
 retried once.
@@ -84,8 +84,10 @@ secret.
 
 ## What a green run does and does not mean
 
-305 leaves across four gates (262 functional, 17 security, 7 performance, 19
-interaction) is the current tree. It means the behaviours above hold for the build under test, under the
-conditions the tools create. It does not cover: console behaviour beyond the 19 interactions above (every
-control each page has is not enumerated), third-party upstream APIs under their
+362 leaves across four gates (261 functional, 17 security, 7 performance, 77
+interaction) is the current tree. The interaction list is generated from what a
+browser actually rendered (every button, switch, tab bar and writable input on
+each page) rather than from hand-picked samples. It means the behaviours above hold for the build under test, under the
+conditions the tools create. It does not cover: console behaviour beyond the interactions above (row-level
+action links that only exist once a page has data, and download dialogs), third-party upstream APIs under their
 own outages, and load beyond the 100k-connection measurement in the README.
