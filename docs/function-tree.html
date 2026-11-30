@@ -279,6 +279,18 @@ td.ev{color:var(--fg-dim);font-family:var(--mono);font-size:.78rem;line-height:1
   </tbody>
 </table>
 <p class="sect-note" style="margin-top:10px">同时验证<b>没有</b>缺陷的面：API key 与 webhook 对 viewer 全部 403；用户管理（建/改/删、自我提权）全部 403；最后管理员的删除/降级/禁用三种自锁操作均 400 且管理员仍可用；并发建同名 key 只有一个 200、其余 409；备份是完整可用的 SQLite（10 表、<code>integrity_check ok</code>）；<code>purge-logs</code> 的 days≤0 为 400；<code>rotate-jwt</code> 后旧 token 401、新 token 200。</p>
+<h2><span class="id">UI</span>控制台渲染缺陷（本轮新增）</h2>
+<p class="sect-note">交互叶子因为"页面有 JS 错误"整片变红时，不能靠放宽判定掩盖——那是一个真实的渲染缺陷。</p>
+<table>
+  <thead><tr><th style="width:26%">缺陷</th><th style="width:9%">状态</th><th>证据与修法</th></tr></thead>
+  <tbody>
+    <tr><td class="node">手写 GitHub 图标 path 非法</td><td><span class="pill ok">已修</span></td><td class="ev">Chromium 报 <code>&lt;path&gt; attribute d: Expected number, "…-.24.12-.54.12-.54…"</code>，每次加载都出现。手抄的 path 里 <code>c</code> 段有 161 个数字（文法要求 6 的倍数），复制时已损坏。改用 antd <code>GithubOutlined</code>，不再有手写几何数据可腐化</td></tr>
+    <tr><td class="node">图表坐标可能写出 NaN/负号粘连</td><td><span class="pill ok">已修</span></td><td class="ev"><code>MiniChart</code> 直接插值算术表达式，空/单点序列会产出 <code>-.54</code> 或 <code>NaN</code>。所有坐标现经同一 <code>fmt()</code>（<code>Number.isFinite</code> 兜底）格式化</td></tr>
+    <tr><td class="node">旧构建产物被误认为源码缺陷</td><td><span class="pill ok">已记</span></td><td class="ev"><code>frontend/dist</code> 被 gitignore，本机残留的旧 bundle 让交互门 0/19。重建并强制同步后 19/19；<code>QUALITY.md</code> 已写明 <code>go test</code> 前先 <code>npm run build</code></td></tr>
+  </tbody>
+</table>
+<p class="sect-note" style="margin-top:10px">修复后实测：真实 Chromium 中交互门 <b>19/19 全绿</b>，"Expected number" 错误不再出现。</p>
+
 <h2><span class="id">EDGE</span>边界与密钥（本轮新增）</h2>
 <p class="sect-note">这一轮测的是"请求怎么被判定"——地址、密钥、缓存。三处真实缺陷已修，另有四处确认无恙。</p>
 <table>
