@@ -179,7 +179,9 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
             type=semver,pattern={{major}},enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
-            type=raw,value=ci-${{ github.sha }},enable=${{ inputs.build_image }}
+            # inputs.* is empty on a tag push; an empty enable= is rejected by
+            # metadata-action, so the throwaway tag is gated on the event instead.
+            type=raw,value=ci-${{ github.sha }},enable=${{ inputs.build_image == true }}
 
       - name: Build and push
         id: push
