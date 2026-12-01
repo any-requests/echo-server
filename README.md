@@ -682,11 +682,12 @@ when to use each tool, how to interpret `spoofed`/`connection_type`/`anycast`, a
 
 | Value | Who can call |
 |---|---|
-| `public` | anyone who can reach the port — right for a scratch internal endpoint |
-| `token` (default) | any JWT or API key; mutating tools still need an admin credential |
+| `public` (default) | anyone who can reach the port — right for a scratch internal endpoint and for uptime/proxy-pool probes |
+| `token` | any JWT or API key; mutating tools still need an admin credential |
 | `admin_token` | admin-scoped key or admin JWT only — use when every lookup must be attributable |
 
-The default denies anonymous `/ip`; previously this endpoint bypassed `require_token` entirely. Refusals
+The default is `public`, but `require_token=true` also locks `/ip` and the agent surface down (an operator
+who already required a credential for `/echo` does not expect the agent surface to stay open). Refusals
 return 401/403 with a `WWW-Authenticate` header and a JSON body naming the policy and where to change it,
 so an agent can recover instead of guessing. `echo-server mcp` also states the credential situation in
 the `initialize` handshake, and refuses admin-only tools with a readable message.
@@ -790,7 +791,8 @@ the built-in 8 MB cap. JSON `/api` bodies are capped before the handler too — 
 `body_limit_kb` — and oversized requests get `413`), `cors_origins`, `security_headers`,
 `maintenance_mode` / `maintenance_message` (unauthenticated echo calls get `503`, the console/API stay usable),
 `log_retention_days` (background purge every 6 hours), `log_max_rows` (total query-log row ceiling, 1,000,000 by
-default; the maintenance job deletes the oldest rows, `0` disables the ceiling),
+default; trimmed by the same background maintenance pass every 6 hours, so it bounds sustained growth rather than
+reacting instantly — `0` disables the ceiling),
 `webhook_allow_private` (off by default: webhook delivery goes through the SSRF dial guard and may only reach
 public targets; set `true` to allow loopback/LAN endpoints) and the site keys `site_name` / `site_description` /
 `timezone` / `locale` / `density`. IP rules, rate limiting and maintenance mode apply to echo traffic only, so the

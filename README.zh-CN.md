@@ -653,11 +653,12 @@ claude mcp add echo-server \
 
 | 取值 | 可调用者 |
 |---|---|
-| `public` | 任何能访问端口的人——适合内网临时测试端点 |
-| `token`（默认） | 任意角色的 JWT 或 API Key；写入类工具仍需管理员凭证 |
+| `public`（默认） | 任何能访问端口的人——适合内网临时测试端点，也适合探活/代理池检测 |
+| `token` | 任意角色的 JWT 或 API Key；写入类工具仍需管理员凭证 |
 | `admin_token` | 仅 admin 作用域的 Key 或管理员 JWT——需要每次查询都可归因时使用 |
 
-默认会拒绝匿名 `/ip`；此前该端点完全绕过了 `require_token`。拒绝时返回 401/403，带
+默认是 `public`，但开启 `require_token=true` 后 `/ip` 与 Agent 工具也会一并要求凭证（已经给 `/echo`
+上了鉴权的运维不会预期 Agent 面还敞开着）。拒绝时返回 401/403，带
 `WWW-Authenticate` 头与说明策略和修改位置的 JSON 体，agent 能据此自行恢复而不是靠猜。`echo-server mcp`
 也会在 `initialize` 握手中说明当前凭证状况，并在缺少管理员权限时用可读消息拒绝管理员专属工具。
 
@@ -746,8 +747,8 @@ PBKDF2-SHA256（21 万次迭代）存储。JWT 签名密钥来自 `ECHO_SERVER_J
 `body_limit_kb`（回显请求体上限；`0` 时仍保留内置 8MB 硬上限。`/api` 的 JSON 请求在进入处理器前
 同样有上限——默认 1MB，或更小的 `body_limit_kb`——超限直接返回 `413`）、`cors_origins`、`security_headers`、
 `maintenance_mode` / `maintenance_message`（未认证回显请求返回 `503`，控制台/API 仍可用）、
-`log_retention_days`（每 6 小时后台清理）、`log_max_rows`（查询日志总行数上限，默认 100 万，维护任务
-裁剪最旧的行；`0` 关闭该上限）、`webhook_allow_private`（默认关闭：Webhook 投递经过 SSRF 防护，只允许
+`log_retention_days`（每 6 小时后台清理）、`log_max_rows`（查询日志总行数上限，默认 100 万，由同一个
+每 6 小时后维护任务裁剪最旧的行——它约束的是持续增长，而不是即时反应；`0` 关闭该上限）、`webhook_allow_private`（默认关闭：Webhook 投递经过 SSRF 防护，只允许
 公网目标；确需投递到内网/回环时显式设为 `true`）以及站点键 `site_name` / `site_description` / `timezone` /
 `locale` / `density`。IP 规则、限流与维护模式只作用于回显流量，因此控制台永远不会把运维人员锁在外面；
 登录/初始化/注册另有独立的按解析客户端限流（可信代理之后按代理追加的真实地址，避免共享代理对端被一个人耗尽预算而锁死所有人）。

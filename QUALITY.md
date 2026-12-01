@@ -81,6 +81,95 @@ secret.
 - **`ipclass.Classify` walked 14,804 prefixes linearly on every echoed
   request** (63 us hit / 191 us miss). It is indexed by first bytes now
   (59 ns / 1.7 us), with an equivalence test against the linear scan.
+- **`POST /api/config` could erase a stored secret.** The console masks
+  `api_token` / `ipinfo_token` as `***` for non-admins and the settings pages
+  round-trip what they read; the IP-intel page in particular sent `""` for a
+  masked token, so an admin saving that page silently cleared a token set
+  elsewhere — and posting the literal `***` stored it as the secret. A value of
+  `***` now means "keep the stored secret" (same contract as dataset headers);
+  an explicit `""` still clears. Both the API and the two console pages are
+  fixed, with tests.
+- **The GitHub badge could show another repo's star count.** The cache was keyed
+  only on time, so after an operator changed `github_repo` the badge served the
+  previous repo's count for up to 30 minutes. The cache now records which repo
+  the cached stars belong to; a switched repo misses the window, and a failed
+  fetch never hands back a different repo's count.
+- **`/api/metrics/summary` was O(dimensions × window).** It ran one `GROUP BY`
+  per dimension (plus `COUNT(DISTINCT ip)`), each a full-window scan and temp
+  b-tree sort: at 300k rows that was ~4 s per request and ~9.5 s with four
+  concurrent dashboard refreshes. It is one pass now that tallies every
+  dimension (and the hour buckets, from the `ts` string in Go rather than
+  `strftime`) as it streams the rows: ~0.76 s at the same size, ~1.2 s for four
+  concurrent. Adding a covering `(ts, dim)` index per dimension was rejected:
+  it tripled the insert cost on the hot echo path.
+- **The console offered admin-only notification actions to viewers.** After
+  marking notifications read/clear became admin-only, the notification page
+  still showed "mark read / clear" to every role, so a viewer's click failed
+  with 403. The actions are gated on `canEdit` now.
+- **The endpoint catalogue mislabelled `/api/notifications` POST/DELETE as
+  `user`** while the handler refuses non-admins. Corrected to `admin`, and a
+  test now cross-checks every catalogue auth label against the middleware the
+  route table actually applies, so doc drift fails the build.
+- **`access_log`, `log_max_rows`, `webhook_allow_private`, `agent_access` and
+  `trusted_proxies` were missing from `/api/system/environment`**, so an
+  operator reading the non-secret settings report could not see the values the
+  docs promise. Added; `log_max_rows` is documented as a 6-hourly maintenance
+  ceiling rather than an instant cap.
+
+Part two of the penetration round closed these credential-exposure defects:
+
+- **IP-provider credentials in the URL were returned in clear.** A provider
+  URL like `https://user:token@host/x?ip={ip}` stores the token in its userinfo;
+  `GET /api/ipproviders` returned the URL verbatim, so any authenticated user
+  (viewer included) read the token. The dataset engine already masked URL
+  userinfo — the IP-provider status did not. `iplookup.statusLocked` now
+  replaces it with `***@`, matching the dataset contract. Test:
+  `TestStatusMasksURLUserinfo`.
+- **Webhook URL userinfo leaked in the list and the audit trail.** The webhook
+  list returned `https://u:secret@host` verbatim, and `webhook.create` wrote the
+  full URL into the audit `detail` (that trail is readable by the actor and by
+  admins). Both now go through `maskURLUserinfo`. The stored row keeps the real
+  URL because delivery needs it; only the reported copies are masked. Test:
+  `TestWebhookListMasksURLUserinfo`.
+
+Verified safe while probing those paths: delivery errors are already redacted by
+Go's `url.Error` (`u:***@host`), so a failed delivery does not leak either.
+
+This round also fuzzed the attacker-facing byte parsers (no `Fuzz` targets
+existed): `FuzzParseClientHello` (~2.2M execs) and `FuzzH2SniffFeed` (~1.7M
+execs) found no panic — the ClientHello and HTTP/2 sniffer parsers are
+panic-safe, and the fuzzers remain as regression tests. A race-enabled live
+instance survived 120×24-way mixed admin operations (config writes emitting
+webhook fan-out, metrics scans, lookups) and 1000 concurrent `/echo` + `/ip`
+requests with no `DATA RACE` and stable RSS.
+
+Part three found two resource-exhaustion / retention defects (not credential
+leaks) plus two flaky tests:
+
+- **The HTTP/2 sniffer buffered CONTINUATION frames without bound.** A client
+  could open one h2 connection and send CONTINUATION frames that never set
+  END_HEADERS; `s.block` accumulated every payload with no cap, so one peer
+  could make the server buffer unlimited bytes (verified: a 4 MB block grew
+  past the 1 MB cap in a unit test, and a live 12 MB flood was held to a flat
+  2360 kB RSS). PRIORITY frames had the same uncapped-append shape. Both are
+  capped now (`maxH2FrameBuffer` for the header block, `maxH2PriorityEntries`
+  for priorities); recording degrades to a missed fingerprint instead of
+  unbounded memory. Test: `TestH2SniffConnBoundsContinuationAndPairedFrames`.
+- **`audit_log` had no retention.** Unlike `query_log` (age purge + row
+  ceiling) and `notifications` (500-row cap), the audit trail grew on every
+  admin write forever, and every audit query scanned an ever-larger table.
+  Added `audit_max_rows` (default 500k, `0` disables) trimmed by the six-hourly
+  maintenance pass, exposed in `/api/config` and `/api/system/environment`.
+  Tests: `TestTrimAuditCeiling{,ZeroDisables}`.
+- **Two flaky tests under `-shuffle`.** `TestOnlyAdminsClearOrMarkNotifications`
+  asserted an exact notification count while async webhook-delivery goroutines
+  from other tests could call `Notify()` concurrently — now it checks the
+  seeded row specifically. `TestLookupJA4_*` and `TestIdentifyClient_JA4DB*`
+  assumed the embedded snapshot was the only JA4 provider, but the
+  dataset-engine tests upsert custom providers onto the process-wide `ja4Mgr`;
+  a shuffled run could see a leftover custom library shadow the embedded
+  Chrome entry. They now `resetJa4(t)` first. Eight consecutive shuffled full
+  runs are green.
 
 ## What a green run does and does not mean
 
@@ -91,3 +180,12 @@ each page) rather than from hand-picked samples. It means the behaviours above h
 conditions the tools create. It does not cover: console behaviour beyond the interactions above (row-level
 action links that only exist once a page has data, and download dialogs), third-party upstream APIs under their
 own outages, and load beyond the 100k-connection measurement in the README.
+
+The `datasets` package tests are order-dependent: they share the process-wide
+file root (`os.TempDir()`) and leave background `Init` refresh goroutines
+running, so `go test ./datasets -shuffle=on` can hang or fail when tests run in
+an unusual order. CI runs the default order (no `-shuffle`), which is
+reliably green. Order-dependencies the main package had are fixed (the JA4
+lookup tests now reset the shared manager, and the metrics-summary test drains
+the async log writer first), so `go test . -shuffle=on` is green; `datasets`
+still needs the same treatment before shuffle can be enabled repo-wide.

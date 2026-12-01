@@ -59,7 +59,7 @@ NO_METHOD_GUARD = {
 # Routes that legitimately take no JSON body (query-only or fully derived), so
 # the malformed-body leaf does not apply.
 NO_BODY = {
-    "/", "/echo", "/ip", "/health", "/metrics", "/ui/", "/api/",
+    "/", "/echo", "/ip", "/health", "/metrics", "/ui/", "/api/", "/api/system/rotate-jwt",
     "/api/system/rotate-jwt", "/api/system/backup", "/api/system/purge-logs",
     "/api/ja4providers/sync", "/api/datasets/sync", "/api/password/reset",
     "/api/export/logs.csv", "/api/export/logs.json", "/api/export/users.csv",
@@ -269,8 +269,11 @@ def main():
                     f"{verb} is one of the verbs this handler serves")
 
             if r not in NEEDS_INPUT:
+                # 409 is the designed refusal for an action the deployment's
+                # own configuration forbids (rotate-jwt under an env-provided
+                # signing secret); it is an answer, not a missing endpoint.
                 add("A", r, "happy-path", c.call(happy, r, key=key)[0],
-                    {"200", "204", "301", "302", "405"},
+                    {"200", "204", "301", "302", "405", "409"},
                     f"{happy} is the method the handler serves")
             else:
                 add("A", r, "happy-path", c.call(happy, r, key=key)[0],
