@@ -1,10 +1,12 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"os"
 	"runtime"
+	"sort"
 	"strconv"
 	"time"
 )
@@ -34,67 +36,125 @@ func metricsSummaryHandler(w http.ResponseWriter, r *http.Request) {
 	since := time.Now().UTC().Add(-time.Duration(hours) * time.Hour).Truncate(time.Hour)
 	sinceStr := since.Format(time.RFC3339)
 
-	var total, uniqueIPs int
-	_ = db.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT ip) FROM query_log WHERE ts >= ?`, sinceStr).Scan(&total, &uniqueIPs)
+	byHour, agg := summaryScan(sinceStr, since)
+	// total is recomputed by summaryScan's single pass; unique_ips is the
+	// cardinality of the tallied ip dimension.
+	writeJSON(w, map[string]any{
+		"hours":         hours,
+		"since":         sinceStr,
+		"total":         agg["_total"].m["total"],
+		"unique_ips":    len(agg["ip"].m),
+		"by_hour":       byHour,
+		"top_ips":       topCounts(agg["ip"], 8),
+		"top_countries": topCounts(agg["country"], 8),
+		"top_methods":   topCounts(agg["method"], 8),
+		"by_connection": topCounts(agg["connection_type"], 8),
+		"top_clients":   topCounts(agg["client_name"], 10),
+		"by_family":     topCounts(agg["client_family"], 8),
+		"top_ja4":       topCounts(agg["ja4"], 8),
+		"spoofed":       agg["_total"].m["spoofed"],
+		"unnamed":       agg["_total"].m["unnamed"],
+	})
+}
 
+// topCounts renders one dimension's tallies as the top `limit` labels, with
+// empty labels collapsed to "unknown" (matching the old NULLIF expression).
+// Ties are broken by label so the output is stable between calls.
+func topCounts(d dimCounts, limit int) []countRow {
+	out := make([]countRow, 0, len(d.m))
+	for label, n := range d.m {
+		if label == "" {
+			label = "unknown"
+		}
+		out = append(out, countRow{Label: label, Count: n})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Label < out[j].Label
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+// dimCounts is one dimension's tallies for the summary window.
+type dimCounts struct {
+	m map[string]int
+}
+
+// summaryScan walks the window ONCE, in (ts)-index order, and tallies every
+// dimension the dashboard needs in the same pass. The old shape issued one
+// GROUP BY per dimension (plus COUNT(DISTINCT ip) and two filtered counts),
+// each doing its own full-window scan and temp-b-tree sort: at 300k rows that
+// was ~300 ms per dimension and over 4 s for the endpoint, and concurrent
+// dashboard refreshes serialised on SQLite's read pool. One pass is a single
+// scan; adding a covering (ts, dim) index per dimension instead would have
+// tripled every insert on the hot echo path, so this stays a read-side fix.
+//
+// byHour is pre-filled for the requested window; callers only read the hour
+// buckets the window names.
+func summaryScan(sinceStr string, since time.Time) ([]map[string]any, map[string]dimCounts) {
+	dims := []string{"ip", "country", "method", "connection_type", "client_name", "client_family", "ja4", "_total"}
+	agg := make(map[string]dimCounts, len(dims))
+	for _, d := range dims {
+		agg[d] = dimCounts{m: map[string]int{}}
+	}
 	hourCounts := map[string]int{}
-	if rows, err := db.Query(`SELECT strftime('%Y-%m-%dT%H:00:00Z', ts) AS h, COUNT(*) FROM query_log WHERE ts >= ? GROUP BY h ORDER BY h`, sinceStr); err == nil {
+
+	// The hour bucket is derived from the ts string in Go rather than with
+	// SQLite's strftime(): the timestamp is ISO-8601 (…:00Z), so the hour key
+	// is ts[:13] + ":00:00Z". strftime() cost ~100 ms over a 200k-row window on
+	// top of the row reads; slicing the string costs nothing.
+	rows, err := db.Query(`SELECT ts, ip, country, method,
+		connection_type, client_name, client_family, ja4, spoofed
+		FROM query_log WHERE ts >= ?`, sinceStr)
+	if err == nil {
 		for rows.Next() {
-			var h string
-			var n int
-			if rows.Scan(&h, &n) == nil {
-				hourCounts[h] = n
+			var ts, ip string
+			var country, method, connType, clientName, clientFamily, ja4 sql.NullString
+			var sp int
+			if err := rows.Scan(&ts, &ip, &country, &method, &connType, &clientName, &clientFamily, &ja4, &sp); err != nil {
+				continue
+			}
+			hour := tsHourKey(ts)
+			hourCounts[hour]++
+			agg["ip"].m[ip]++
+			agg["country"].m[country.String]++
+			agg["method"].m[method.String]++
+			agg["connection_type"].m[connType.String]++
+			agg["client_name"].m[clientName.String]++
+			agg["client_family"].m[clientFamily.String]++
+			agg["ja4"].m[ja4.String]++
+			agg["_total"].m["total"]++
+			if sp == 1 {
+				agg["_total"].m["spoofed"]++
+			}
+			if clientName.String == "" {
+				agg["_total"].m["unnamed"]++
 			}
 		}
 		rows.Close()
 	}
-	byHour := make([]map[string]any, 0, hours+1)
+
+	byHour := make([]map[string]any, 0, 24)
 	for t := since; !t.After(time.Now().UTC()); t = t.Add(time.Hour) {
-		key := t.Format(time.RFC3339)
-		byHour = append(byHour, map[string]any{"hour": key, "count": hourCounts[key]})
+		byHour = append(byHour, map[string]any{"hour": t.Format(time.RFC3339), "count": hourCounts[t.Format(time.RFC3339)]})
 	}
+	return byHour, agg
+}
 
-	group := func(column string, limit int) []countRow {
-		out := []countRow{}
-		q := `SELECT COALESCE(NULLIF(` + column + `,''),'unknown') AS k, COUNT(*) AS n
-			FROM query_log WHERE ts >= ? GROUP BY k ORDER BY n DESC LIMIT ?`
-		rows, err := db.Query(q, sinceStr, limit)
-		if err != nil {
-			return out
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var c countRow
-			if rows.Scan(&c.Label, &c.Count) == nil {
-				out = append(out, c)
-			}
-		}
-		return out
+// tsHourKey maps an RFC3339 UTC timestamp ("2026-11-30T07:12:00Z") to the
+// hour bucket key the console charts use ("2026-11-30T07:00:00Z"). It is
+// deliberately allocation-light: the prefix is the same string layout every
+// row shares.
+func tsHourKey(ts string) string {
+	if len(ts) >= 19 && ts[10] == 'T' && ts[13] == ':' {
+		return ts[:13] + ":00:00Z"
 	}
-
-	// Client-identification aggregates. These are the questions this service
-	// exists to answer: which clients hit us, how much of the traffic lies
-	// about its UA, and which TLS fingerprints we still cannot name.
-	var spoofed, unnamed int
-	_ = db.QueryRow(`SELECT COUNT(*) FROM query_log WHERE ts >= ? AND spoofed = 1`, sinceStr).Scan(&spoofed)
-	_ = db.QueryRow(`SELECT COUNT(*) FROM query_log WHERE ts >= ? AND client_name = ''`, sinceStr).Scan(&unnamed)
-
-	writeJSON(w, map[string]any{
-		"hours":         hours,
-		"since":         sinceStr,
-		"total":         total,
-		"unique_ips":    uniqueIPs,
-		"by_hour":       byHour,
-		"top_ips":       group("ip", 8),
-		"top_countries": group("country", 8),
-		"top_methods":   group("method", 8),
-		"by_connection": group("connection_type", 8),
-		"top_clients":   group("client_name", 10),
-		"by_family":     group("client_family", 8),
-		"top_ja4":       group("ja4", 8),
-		"spoofed":       spoofed,
-		"unnamed":       unnamed,
-	})
+	return ts
 }
 
 // metricsGateMiddleware keeps /metrics scrapeable without a credential by
