@@ -30,13 +30,15 @@ func setGitHubCacheForTest(t *testing.T, repo string, stars int, ok bool, fetche
 	t.Helper()
 	githubStarState.Lock()
 	prev := struct {
-		repo      string
-		stars     int
-		ok        bool
-		fetchedAt time.Time
-		attemptAt time.Time
-	}{githubStarState.repo, githubStarState.stars, githubStarState.ok, githubStarState.fetchedAt, githubStarState.attemptAt}
-	githubStarState.repo = repo
+		starsRepo   string
+		attemptRepo string
+		stars       int
+		ok          bool
+		fetchedAt   time.Time
+		attemptAt   time.Time
+	}{githubStarState.starsRepo, githubStarState.attemptRepo, githubStarState.stars, githubStarState.ok, githubStarState.fetchedAt, githubStarState.attemptAt}
+	githubStarState.starsRepo = repo
+	githubStarState.attemptRepo = repo
 	githubStarState.stars = stars
 	githubStarState.ok = ok
 	githubStarState.fetchedAt = fetchedAt
@@ -44,7 +46,8 @@ func setGitHubCacheForTest(t *testing.T, repo string, stars int, ok bool, fetche
 	githubStarState.Unlock()
 	t.Cleanup(func() {
 		githubStarState.Lock()
-		githubStarState.repo = prev.repo
+		githubStarState.starsRepo = prev.starsRepo
+		githubStarState.attemptRepo = prev.attemptRepo
 		githubStarState.stars = prev.stars
 		githubStarState.ok = prev.ok
 		githubStarState.fetchedAt = prev.fetchedAt
@@ -56,6 +59,8 @@ func setGitHubCacheForTest(t *testing.T, repo string, stars int, ok bool, fetche
 // A fresh cache must be served without any upstream call; this is the whole
 // point of the 30-minute window (GitHub allows 60 unauthenticated calls/hour).
 func TestGitHubStars_ServesCacheInsideWindow(t *testing.T) {
+	_ = SetConfig("github_repo", "owner/name")
+	t.Cleanup(func() { _ = SetConfig("github_repo", "") })
 	setGitHubCacheForTest(t, "owner/name", 42, true, time.Now().Add(-5*time.Minute), time.Now().Add(-5*time.Minute))
 	stars, at, ok := githubStars()
 	if !ok || stars != 42 {
@@ -69,6 +74,8 @@ func TestGitHubStars_ServesCacheInsideWindow(t *testing.T) {
 // A failed fetch inside the window keeps the previous value and reports ok=true
 // (the value is still valid, just stale) rather than blanking the badge.
 func TestGitHubBadgeAPI_ResponseShape(t *testing.T) {
+	_ = SetConfig("github_repo", "crawler-requests/echo-server")
+	t.Cleanup(func() { _ = SetConfig("github_repo", "") })
 	setGitHubCacheForTest(t, "crawler-requests/echo-server", 128, true, time.Now(), time.Now())
 	req := httptest.NewRequest(http.MethodGet, "/api/github", nil)
 	rec := httptest.NewRecorder()
@@ -108,15 +115,16 @@ func TestGitHubBadgeAPI_ResponseShape(t *testing.T) {
 }
 
 func TestGitHubStars_DifferentRepoRefetches(t *testing.T) {
-	// The cache is keyed on nothing but staleness; a repo change within the
-	// window is still served from the old value, which is intentional (the
-	// operator rarely switches repos and a stale count is harmless). This test
-	// pins that behavior so it is not "fixed" into a per-request fetch.
+	// A repo change must not serve the old repo's star count: the badge labels
+	// the new repo but would show the old one's stars. The cache is therefore
+	// keyed by repo, and a switched repo misses the window. Here github_repo
+	// points at a repo whose upstream fetch will fail (no network in tests),
+	// so the result is ok=false and NOT the stale count from "old/repo".
 	setGitHubCacheForTest(t, "old/repo", 7, true, time.Now(), time.Now().Add(-time.Second))
 	_ = SetConfig("github_repo", "new/repo")
 	t.Cleanup(func() { _ = SetConfig("github_repo", "") })
 	stars, _, ok := githubStars()
-	if !ok || stars != 7 {
-		t.Fatalf("stars = %d ok=%v, want the cached 7", stars, ok)
+	if ok && stars == 7 {
+		t.Fatalf("served the old repo's count (%d) for new/repo", stars)
 	}
 }

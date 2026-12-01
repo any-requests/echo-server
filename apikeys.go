@@ -7,10 +7,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/crawler-requests/echo-server/safeurl"
 )
 
 // API keys are an alternative to the single shared api_token: each key has a
@@ -27,6 +31,24 @@ func hmacHex(secret string, body []byte) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
 	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// maskURLUserinfo replaces the userinfo (user:password@) in a URL with a mask.
+// A webhook or provider URL can embed credentials; any API that reports the
+// stored URL must show their presence, never the value. Kept in one place so
+// the list endpoints agree with the dataset/IP-provider status reports.
+func maskURLUserinfo(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.User == nil {
+		return raw
+	}
+	u.User = nil
+	s := u.String()
+	if i := strings.Index(s, "://"); i >= 0 {
+		// url.String() would percent-encode a literal "***", so splice it in.
+		return s[:i+3] + "***@" + s[i+3:]
+	}
+	return "***@" + s
 }
 
 func errWebhookStatus(status string) error { return errors.New("webhook returned " + status) }
@@ -199,7 +221,7 @@ func webhookHandler(w http.ResponseWriter, r *http.Request) {
 			var enabled int
 			if rows.Scan(&id, &name, &url, &events, &enabled, &created, &lastStatus, &lastSent) == nil {
 				out = append(out, map[string]any{
-					"id": id, "name": name, "url": url, "events": events,
+					"id": id, "name": name, "url": maskURLUserinfo(url), "events": events,
 					"enabled": enabled != 0, "created_at": created,
 					"last_status": lastStatus, "last_sent": lastSent,
 				})
@@ -223,8 +245,17 @@ func webhookHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "name and an http(s) URL are required", http.StatusBadRequest)
 			return
 		}
+		// Refuse a blocked destination now, not on the first delivery: the
+		// operator should learn immediately that a loopback/LAN/metadata
+		// target needs webhook_allow_private.
+		if err := webhookURLAllowed(req.URL); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		generated := ""
 		if req.Secret == "" {
 			req.Secret = randomToken()
+			generated = req.Secret
 		}
 		if req.Events == "" {
 			req.Events = "config.update,user.create,user.delete,security.alert"
@@ -235,8 +266,18 @@ func webhookHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "a webhook with this name already exists", http.StatusConflict)
 			return
 		}
-		RecordAudit(r, "webhook.create", req.Name, req.URL)
-		writeJSON(w, map[string]string{"status": "ok"})
+		// The audit trail is readable by admins and by the actor for their own
+		// rows; store the URL with any userinfo masked, or the credential lands
+		// in a second place (the log) besides the webhook row.
+		RecordAudit(r, "webhook.create", req.Name, maskURLUserinfo(req.URL))
+		body := map[string]string{"status": "ok"}
+		if generated != "" {
+			// Returned exactly once, like an API key: it is the only way the
+			// operator can verify the HMAC at the receiving end.
+			body["secret"] = generated
+			body["note"] = "This signing secret is shown once; give it to the receiver."
+		}
+		writeJSON(w, body)
 	case http.MethodPatch:
 		var req struct {
 			ID      int64 `json:"id"`
@@ -336,10 +377,17 @@ func emitEvent(event string, payload map[string]any) {
 		if !eventSubscribed(t.evs, event) {
 			continue
 		}
+		// Each delivery gets its own copy: the caller's map is shared by every
+		// target, and stamping event/ts into it from concurrent goroutines is a
+		// data race (and would send the same map to concurrent marshals).
 		go func(t target) {
-			payload["event"] = event
-			payload["ts"] = time.Now().UTC().Format(time.RFC3339)
-			status, err := deliverWebhook(t.url, t.secret, event, payload)
+			p := make(map[string]any, len(payload)+2)
+			for k, v := range payload {
+				p[k] = v
+			}
+			p["event"] = event
+			p["ts"] = time.Now().UTC().Format(time.RFC3339)
+			status, err := deliverWebhook(t.url, t.secret, event, p)
 			recordWebhookOutcome(t.id, t.name, status, err)
 		}(t)
 	}
@@ -374,8 +422,45 @@ func eventSubscribed(list, event string) bool {
 	return false
 }
 
+// webhookDeliveryTimeout bounds one delivery attempt.
+const webhookDeliveryTimeout = 8 * time.Second
+
+// webhookClient is the delivery client: bounded timeout, no redirects, and a
+// dial guard unless the operator allowed private targets.
+func webhookClient() *http.Client {
+	if GetConfig("webhook_allow_private") == "true" {
+		return &http.Client{Timeout: webhookDeliveryTimeout, CheckRedirect: webhookNoRedirect}
+	}
+	return safeurl.Client(webhookDeliveryTimeout)
+}
+
+// webhookNoRedirect turns a 3xx into a delivery failure instead of a second
+// request to an address nobody vetted.
+func webhookNoRedirect(req *http.Request, via []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+// webhookURLAllowed is the destination policy for webhook delivery. By default
+// only public targets are reachable (the same dial-time guard the dataset and
+// IP-provider fetchers use), so a webhook cannot be turned into an SSRF pivot
+// toward loopback, the LAN or the cloud metadata service. An operator whose
+// receiver lives on the same network sets webhook_allow_private=true.
+func webhookURLAllowed(raw string) error {
+	if GetConfig("webhook_allow_private") == "true" {
+		return nil
+	}
+	if err := safeurl.ValidateURL(raw); err != nil {
+		return fmt.Errorf("%s (set webhook_allow_private=true to deliver to private endpoints)", err.Error())
+	}
+	return nil
+}
+
 // deliverWebhook posts a JSON payload and an HMAC signature header. The
 // signature is hex(HMAC-SHA256(secret, body)); receivers can verify it.
+//
+// Redirects are not followed (a 3xx would be an unvetted second target), and
+// the destination is checked again at dial time, so a name that resolved to a
+// public address when the webhook was saved cannot be re-pointed later.
 func deliverWebhook(url, secret, event string, payload map[string]any) (int, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -388,7 +473,7 @@ func deliverWebhook(url, secret, event string, payload map[string]any) (int, err
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Echo-Event", event)
 	req.Header.Set("X-Echo-Signature", "sha256="+hmacHex(secret, body))
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := webhookClient()
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, err

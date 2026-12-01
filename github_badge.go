@@ -32,14 +32,19 @@ const (
 
 // githubStarState is the process-wide cache. A single mutex covers it: the
 // critical section is a field read, and the slow upstream call happens outside
-// the lock (see githubStars).
+// the lock (see githubStars). `starsRepo` names the repository the cached
+// `stars` belong to; `attemptRepo` names the repository the last attempt was
+// for. Tracking both stops a repo switch from serving the previous repo's
+// star count for the full TTL: the window only applies to the repo the cached
+// answer actually belongs to.
 var githubStarState = struct {
 	sync.Mutex
-	repo      string
-	stars     int
-	ok        bool      // a successful upstream answer has been stored
-	fetchedAt time.Time // when the last successful fetch happened
-	attemptAt time.Time // when the last attempt (success or failure) happened
+	starsRepo   string
+	attemptRepo string
+	stars       int
+	ok          bool      // a successful upstream answer has been stored
+	fetchedAt   time.Time // when the last successful fetch happened
+	attemptAt   time.Time // when the last attempt (success or failure) happened
 }{}
 
 // githubRepo returns the configured owner/name, falling back to the built-in.
@@ -75,14 +80,18 @@ func validGitHubRepo(s string) bool {
 
 // githubStars fetches stargazers_count for repo, honoring the 30-minute cache.
 // It never returns an error to the caller: a failed fetch yields the previous
-// value (when one exists) and ok=false so the UI can mark it stale.
+// value for the SAME repo (when one exists) and ok=false so the UI can mark it
+// stale; a failure for a newly configured repo yields ok=false with zero stars
+// rather than another repo's count.
 func githubStars() (stars int, fetchedAt time.Time, ok bool) {
 	repo := githubRepo()
 
 	githubStarState.Lock()
-	if !githubStarState.attemptAt.IsZero() && time.Since(githubStarState.attemptAt) < githubCacheTTL {
-		// Inside the window (whether the last attempt worked or not): serve
-		// whatever is stored. Repeating the request does not re-hit GitHub.
+	// Inside the cache window for this repo: serve what is stored, whether the
+	// last attempt succeeded or failed. A different repo than the one the
+	// cached stars belong to misses the window and triggers a fetch.
+	if !githubStarState.attemptAt.IsZero() && time.Since(githubStarState.attemptAt) < githubCacheTTL &&
+		githubStarState.attemptRepo == repo {
 		s, at, good := githubStarState.stars, githubStarState.fetchedAt, githubStarState.ok
 		githubStarState.Unlock()
 		return s, at, good
@@ -91,19 +100,30 @@ func githubStars() (stars int, fetchedAt time.Time, ok bool) {
 	// then see "a fetch is in flight / recently attempted" and read the cached
 	// value instead of firing a second upstream call.
 	githubStarState.attemptAt = time.Now()
+	githubStarState.attemptRepo = repo
 	githubStarState.Unlock()
 
 	s, at, good := fetchGitHubStars(repo)
 	githubStarState.Lock()
 	defer githubStarState.Unlock()
 	if good {
-		githubStarState.repo = repo
+		// Another request may have stored a newer answer for this repo while
+		// this fetch was in flight; do not overwrite it with an older one.
+		if githubStarState.ok && githubStarState.starsRepo == repo && at.Before(githubStarState.fetchedAt) {
+			return githubStarState.stars, githubStarState.fetchedAt, true
+		}
+		githubStarState.starsRepo = repo
 		githubStarState.stars = s
 		githubStarState.fetchedAt = at
 		githubStarState.ok = true
 		return s, at, true
 	}
-	return githubStarState.stars, githubStarState.fetchedAt, githubStarState.ok
+	// The fetch failed. Keep a previous value only when it belongs to this same
+	// repo; never hand back another repo's star count.
+	if githubStarState.ok && githubStarState.starsRepo == repo {
+		return githubStarState.stars, githubStarState.fetchedAt, true
+	}
+	return 0, time.Time{}, false
 }
 
 // fetchGitHubStars performs one upstream call.

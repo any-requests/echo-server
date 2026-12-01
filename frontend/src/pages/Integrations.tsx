@@ -92,7 +92,21 @@ const Integrations: React.FC = () => {
     try {
       const values = await form.validateFields();
       const events = (values.events || []).join(',');
-      await postJSON('/api/webhooks', token, { ...values, events });
+      const res = await postJSON<{ secret?: string }>('/api/webhooks', token, { ...values, events });
+      if (res?.secret) {
+        // The generated signing secret is stored hashed-away from the list
+        // endpoint, so this response is the only place the receiver can copy
+        // it from. Dropping it silently made the auto-generated key unusable.
+        Modal.info({
+          title: '签名密钥（仅显示一次）',
+          content: (
+            <Space direction="vertical" style={{ width: '100%' }}>
+              <Text type="secondary">把它交给接收端，用于校验 X-Echo-Signature；之后无法再查看。</Text>
+              <Text code copyable>{res.secret}</Text>
+            </Space>
+          ),
+        });
+      }
       message.success('Webhook 已创建');
       setOpen(false);
       form.resetFields();
