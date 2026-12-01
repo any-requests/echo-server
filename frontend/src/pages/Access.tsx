@@ -104,7 +104,7 @@ const Access: React.FC = () => {
   const enabledKeys = keys.filter(k => k.enabled);
   const activeChecks = [
     { label: requireToken, text: '回显接口要求 Token' },
-    { label: (cfg.agent_access || 'token') !== 'public', text: 'Agent 工具需要凭证' },
+    { label: (cfg.agent_access || 'public') !== 'public', text: 'Agent 工具需要凭证' },
     { label: tokenVisible && apiToken.length >= 32, text: '共享 Token 长度 ≥ 32' },
     { label: enabledKeys.length > 0, text: '已创建命名 API Key' },
     { label: cfg.allow_registration !== 'true', text: '自助注册已关闭' },
@@ -114,11 +114,18 @@ const Access: React.FC = () => {
   const save = async () => {
     setSaving(true);
     try {
-      await postJSON('/api/config', token, {
+      const body: Record<string, string> = {
         require_token: requireToken ? 'true' : 'false',
-        agent_access: cfg.agent_access || 'token',
-        api_token: apiToken === '***' ? '' : apiToken,
-      });
+        agent_access: cfg.agent_access || 'public',
+      };
+      // A masked api_token must never be posted back: sending "" would clear
+      // a token another admin set, and sending "***" would store the mask.
+      // Only an operator-entered value (or an explicit empty for a viewer who
+      // never had one) is sent. A viewer (canEdit=false) never reaches here.
+      if (apiToken !== '***') {
+        body.api_token = apiToken;
+      }
+      await postJSON('/api/config', token, body);
       message.success('访问控制已保存');
       await load();
     } catch (err) {
@@ -228,7 +235,7 @@ defer resp.Body.Close()`,
               <Segmented
                 block
                 disabled={!canEdit}
-                value={cfg.agent_access || 'token'}
+                value={cfg.agent_access || 'public'}
                 onChange={v => setCfg(prev => ({ ...prev, agent_access: String(v) }))}
                 options={[
                   { value: 'public', label: '公开 · 无需凭证' },
@@ -238,7 +245,7 @@ defer resp.Body.Close()`,
               />
               <p className="section-note">
                 <Text strong>公开</Text>：任何能访问端口的人都能查自己的出网 IP 与指纹，适合内网测试环境。
-                <Text strong>需凭证</Text>（默认）：任意角色的 JWT 或 API Key 均可读，写入类工具（如签发重置令牌）仍需管理员。
+                <Text strong>需凭证</Text>：任意角色的 JWT 或 API Key 均可读，写入类工具（如签发重置令牌）仍需管理员。默认是<Text strong>公开</Text>。
                 <Text strong>仅管理员凭证</Text>：所有 Agent 调用都要求 admin 作用域的 Key 或管理员 JWT，适合需要全量审计的部署。
                 保存后立即生效，与上方的 /echo 鉴权开关相互独立。
               </p>
