@@ -109,8 +109,14 @@ const IPIntel: React.FC = () => {
         enable_online_geo: online ? 'true' : 'false',
         geo_provider: cfg.geo_provider || 'auto',
         geo_cache_ttl: cfg.geo_cache_ttl || '24',
-        ipinfo_token: cfg.ipinfo_token === '***' ? '' : cfg.ipinfo_token || '',
       };
+      // Only send ipinfo_token when the operator actually typed something.
+      // Sending "" clears the stored token; when the form was loaded it holds
+      // the mask "***" (or "" for a non-admin), and re-sending that would erase
+      // a token the admin set elsewhere.
+      if (cfg.ipinfo_token && cfg.ipinfo_token !== '***') {
+        payload.ipinfo_token = cfg.ipinfo_token;
+      }
       await postJSON('/api/config', token, payload);
       setCfg(prev => ({ ...prev, ...payload }));
       message.success('IP 情报设置已保存');
