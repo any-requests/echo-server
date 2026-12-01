@@ -430,6 +430,18 @@ func (m *Manager) statusLocked(e *entry) Status {
 		LastError: lastErr,
 	}
 	st.Headers = maskHeaders(e.cfg.Headers)
+	// Request headers are masked above; the URL can also carry credentials as
+	// userinfo (https://user:token@host/path...). Report the presence, never
+	// the value — the same contract the dataset engine's status uses — or every
+	// user who can list providers reads the token.
+	if u, err := url.Parse(e.cfg.URL); err == nil && u.User != nil {
+		u.User = nil
+		raw := u.String()
+		if i := strings.Index(raw, "://"); i >= 0 {
+			raw = raw[:i+3] + MaskedSecret + "@" + raw[i+3:]
+		}
+		st.URL = raw
+	}
 	gated := m.opts.Gate != nil && !m.opts.Gate(e.cfg)
 	st.Gated = gated
 	switch {

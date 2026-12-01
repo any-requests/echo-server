@@ -272,6 +272,40 @@ func TestUpsertValidation(t *testing.T) {
 	}
 }
 
+// A provider URL can carry credentials as userinfo (https://user:token@host).
+// The status/list response is readable by any authenticated user, so it must
+// report the presence of userinfo, never the value. It used to leak verbatim:
+// a viewer listing the chain saw the token in the URL.
+func TestStatusMasksURLUserinfo(t *testing.T) {
+	m := New(Options{})
+	if _, err := m.Upsert(Config{
+		Name: "cred", Kind: KindHTTP, Enabled: true, Priority: 10,
+		URL:     "https://user:SUPERSECRET@api.example.com/x?ip={ip}",
+		Headers: map[string]string{"Authorization": "Bearer TOPSECRET"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	st := m.List()
+	var found *Status
+	for i := range st {
+		if st[i].Name == "cred" {
+			found = &st[i]
+		}
+	}
+	if found == nil {
+		t.Fatal("provider not listed")
+	}
+	if strings.Contains(found.URL, "SUPERSECRET") || strings.Contains(found.URL, "user:") {
+		t.Fatalf("URL userinfo leaked: %q", found.URL)
+	}
+	if !strings.Contains(found.URL, MaskedSecret+"@") {
+		t.Fatalf("URL userinfo not replaced with the mask: %q", found.URL)
+	}
+	if found.Headers["Authorization"] != MaskedSecret {
+		t.Fatalf("header value leaked: %q", found.Headers["Authorization"])
+	}
+}
+
 func TestPersistence(t *testing.T) {
 	var saved []Config
 	m1 := New(Options{Saver: func(c []Config) error { saved = c; return nil }})
