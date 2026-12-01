@@ -723,7 +723,23 @@ var configWritableKeys = map[string]bool{
 	"maintenance_mode": true, "maintenance_message": true, "ip_allowlist": true,
 	"ip_denylist": true, "rate_limit_per_min": true, "cors_origins": true,
 	"security_headers": true, "body_limit_kb": true, "log_retention_days": true,
-	"metrics_public": true, "trusted_proxies": true,
+	"metrics_public": true, "trusted_proxies": true, "access_log": true,
+	// Webhook delivery policy: by default only public targets are reachable
+	// (the SSRF dial guard); an operator delivering to a LAN receiver sets this.
+	"webhook_allow_private": true,
+	// Total query-log row ceiling; the maintenance loop trims the oldest rows.
+	"log_max_rows": true,
+	// Audit-trail row ceiling; the maintenance loop trims the oldest rows.
+	"audit_max_rows": true,
+}
+
+// configSecretKeys are the settings whose stored value is a credential. The
+// console shows these masked as "***" for non-admins, and the settings pages
+// round-trip what they read, so a body carrying "***" must mean "unchanged"
+// rather than writing that mask over the real secret.
+var configSecretKeys = map[string]bool{
+	"api_token":    true,
+	"ipinfo_token": true,
 }
 
 func configHandler(w http.ResponseWriter, r *http.Request) {
@@ -748,20 +764,25 @@ func configHandler(w http.ResponseWriter, r *http.Request) {
 			"ipinfo_token":             GetConfig("ipinfo_token"),
 			"api_token":                GetConfig("api_token"),
 			// Console / edge-operations settings.
-			"site_name":           GetConfig("site_name"),
-			"site_description":    GetConfig("site_description"),
-			"timezone":            GetConfig("timezone"),
-			"locale":              GetConfig("locale"),
-			"density":             GetConfig("density"),
-			"maintenance_mode":    GetConfig("maintenance_mode"),
-			"maintenance_message": GetConfig("maintenance_message"),
-			"ip_allowlist":        GetConfig("ip_allowlist"),
-			"ip_denylist":         GetConfig("ip_denylist"),
-			"rate_limit_per_min":  GetConfig("rate_limit_per_min"),
-			"cors_origins":        GetConfig("cors_origins"),
-			"security_headers":    GetConfig("security_headers"),
-			"body_limit_kb":       GetConfig("body_limit_kb"),
-			"log_retention_days":  GetConfig("log_retention_days"),
+			"site_name":             GetConfig("site_name"),
+			"site_description":      GetConfig("site_description"),
+			"timezone":              GetConfig("timezone"),
+			"locale":                GetConfig("locale"),
+			"density":               GetConfig("density"),
+			"maintenance_mode":      GetConfig("maintenance_mode"),
+			"maintenance_message":   GetConfig("maintenance_message"),
+			"ip_allowlist":          GetConfig("ip_allowlist"),
+			"ip_denylist":           GetConfig("ip_denylist"),
+			"rate_limit_per_min":    GetConfig("rate_limit_per_min"),
+			"cors_origins":          GetConfig("cors_origins"),
+			"security_headers":      GetConfig("security_headers"),
+			"body_limit_kb":         GetConfig("body_limit_kb"),
+			"log_retention_days":    GetConfig("log_retention_days"),
+			"log_max_rows":          GetConfig("log_max_rows"),
+			"audit_max_rows":        GetConfig("audit_max_rows"),
+			"webhook_allow_private": GetConfig("webhook_allow_private"),
+			"metrics_public":        GetConfig("metrics_public"),
+			"access_log":            GetConfig("access_log"),
 		}
 		// Read-only accounts may inspect settings but must not learn secrets.
 		if u := currentUser(r); u == nil || u.Role != RoleAdmin {
@@ -778,8 +799,8 @@ func configHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost {
 		var body map[string]string
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
+		if err := decodeJSONBody(r, &body); err != nil {
+			writeDecodeError(w, err)
 			return
 		}
 		changed := make([]string, 0, len(body))
@@ -795,6 +816,15 @@ func configHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for k, v := range body {
+			// A secret value posted back as the mask means "keep what is
+			// stored", the same contract the dataset and IP-provider headers
+			// use. Without this, an admin who re-submitted the settings form
+			// (the console round-trips every field) could write the literal
+			// "***" over api_token / ipinfo_token, silently replacing a real
+			// secret with a 3-character one. An empty value still clears.
+			if configSecretKeys[k] && v == "***" {
+				continue
+			}
 			if err := SetConfig(k, v); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return

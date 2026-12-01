@@ -6,7 +6,6 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -91,7 +90,10 @@ func purgeLogsHandler(w http.ResponseWriter, r *http.Request) {
 		Days int  `json:"days"`
 		All  bool `json:"all"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
 	var res interface {
 		RowsAffected() (int64, error)
 	}
@@ -251,6 +253,7 @@ func environmentHandler(w http.ResponseWriter, r *http.Request) {
 		"ip_allowlist", "ip_denylist", "rate_limit_per_min", "cors_origins",
 		"security_headers", "body_limit_kb", "log_retention_days", "metrics_public",
 		"site_name", "site_description", "timezone", "locale", "density",
+		"agent_access", "access_log", "log_max_rows", "audit_max_rows", "trusted_proxies", "webhook_allow_private",
 	}
 	out := map[string]string{}
 	for _, k := range keys {

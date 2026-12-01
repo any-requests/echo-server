@@ -77,3 +77,51 @@ func TestConfigGetKeysAreAllWritable(t *testing.T) {
 		}
 	}
 }
+
+// The console masks api_token / ipinfo_token as "***" for non-admins, and the
+// settings pages round-trip that value. Posting the mask back must keep the
+// stored secret, not overwrite it with the literal three characters. Verified
+// live: an admin who saved the IP-intel page (which sent "" for a masked token)
+// silently erased a configured ipinfo_token.
+func TestConfigPayloadMaskKeepsStoredSecrets(t *testing.T) {
+	prevAPI, prevInfo := GetConfig("api_token"), GetConfig("ipinfo_token")
+	t.Cleanup(func() {
+		_ = SetConfig("api_token", prevAPI)
+		_ = SetConfig("ipinfo_token", prevInfo)
+	})
+	if err := SetConfig("api_token", "real-api-token"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetConfig("ipinfo_token", "real-ipinfo-token"); err != nil {
+		t.Fatal(err)
+	}
+	// Post the mask for both secrets, plus a real setting that must change.
+	if code := configAsAdmin(t, `{"api_token":"***","ipinfo_token":"***","site_name":"Masked"}`); code != http.StatusOK {
+		t.Fatalf("mask payload rejected with %d", code)
+	}
+	if got := GetConfig("api_token"); got != "real-api-token" {
+		t.Fatalf("api_token was overwritten by the mask: %q", got)
+	}
+	if got := GetConfig("ipinfo_token"); got != "real-ipinfo-token" {
+		t.Fatalf("ipinfo_token was overwritten by the mask: %q", got)
+	}
+	if got := GetConfig("site_name"); got != "Masked" {
+		t.Fatalf("the real setting alongside the masks did not apply: %q", got)
+	}
+}
+
+// An explicit empty value still clears a secret: masking is the only no-op,
+// so an operator who really means to remove a token can.
+func TestConfigEmptyValueClearsSecret(t *testing.T) {
+	prevAPI := GetConfig("api_token")
+	t.Cleanup(func() { _ = SetConfig("api_token", prevAPI) })
+	if err := SetConfig("api_token", "real-api-token"); err != nil {
+		t.Fatal(err)
+	}
+	if code := configAsAdmin(t, `{"api_token":""}`); code != http.StatusOK {
+		t.Fatalf("clearing api_token rejected with %d", code)
+	}
+	if got := GetConfig("api_token"); got != "" {
+		t.Fatalf("api_token not cleared: %q", got)
+	}
+}

@@ -213,8 +213,10 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+	// Bounded exactly like every other JSON body: a credential endpoint that
+	// decodes an unbounded body lets one request buffer gigabytes in memory.
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeDecodeError(w, err)
 		return
 	}
 	client := tcpPeer(r)

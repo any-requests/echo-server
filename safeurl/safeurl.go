@@ -43,6 +43,10 @@ var ErrBlocked = errors.New("target address is not allowed")
 // becomes a suggestion.
 var allowPrivate atomic.Bool
 
+// PrivateAllowedForTests reports whether the test override is currently on, so
+// a test that must exercise the guard can restore the previous state.
+func PrivateAllowedForTests() bool { return allowPrivate.Load() }
+
 // AllowPrivateForTests disables the private-address check for this process.
 // Tests that stand up an httptest server on 127.0.0.1 need it; nothing in a
 // deployed binary calls it.

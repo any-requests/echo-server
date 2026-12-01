@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/csv"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -359,10 +358,10 @@ func notificationHandler(w http.ResponseWriter, r *http.Request) {
 			ID  int64 `json:"id"`
 			All bool  `json:"all"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := decodeJSONBody(r, &req); err != nil {
 			// Answering 200 for a body that never parsed told the console a
 			// mark-as-read had happened when nothing was updated.
-			http.Error(w, "bad request", http.StatusBadRequest)
+			writeDecodeError(w, err)
 			return
 		}
 		if !req.All && req.ID == 0 {
@@ -430,7 +429,11 @@ func savedViewHandler(w http.ResponseWriter, r *http.Request) {
 			Page    string `json:"page"`
 			Filters string `json:"filters"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" || req.Page == "" {
+		if err := decodeJSONBody(r, &req); err != nil {
+			writeDecodeError(w, err)
+			return
+		}
+		if strings.TrimSpace(req.Name) == "" || req.Page == "" {
 			http.Error(w, "name and page are required", http.StatusBadRequest)
 			return
 		}
