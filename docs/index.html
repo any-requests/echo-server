@@ -47,6 +47,18 @@ nav .wrap{display:flex;align-items:center;gap:18px;height:62px}
 .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
 .btn.primary:hover{background:var(--brand-hover);border-color:var(--brand-hover);box-shadow:0 6px 20px rgba(217,119,87,.28)}
 
+/* GitHub star pill: a logo + count in one link, sitting in the top-right of
+   the nav. It links to the repo; the count is filled by fetchGitHubStars. */
+.gh-star{display:inline-flex;align-items:center;gap:8px;padding:7px 12px 7px 10px;border:1px solid var(--line);border-radius:11px;background:var(--panel);color:var(--ink);font-weight:600;font-size:14px;line-height:1;white-space:nowrap;cursor:pointer;transition:.16s}
+.gh-star:hover{text-decoration:none;border-color:#d8d1c4;box-shadow:0 2px 10px rgba(20,20,19,.06)}
+.gh-star svg{width:20px;height:20px;flex:0 0 auto;fill:currentColor}
+.gh-star .star-ico{width:14px;height:14px;fill:var(--brand);margin-left:2px}
+.gh-star .gh-count{font-variant-numeric:tabular-nums;color:var(--ink);min-width:1.4em;text-align:right}
+.gh-star:hover .gh-count{color:var(--brand)}
+.gh-star .gh-count[data-state="loading"]{opacity:.55;font-weight:500}
+.gh-star .gh-count[data-state="stale"]{opacity:.6}
+.gh-star:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+
 /* ---------- hero ---------- */
 header.hero{position:relative;overflow:hidden;padding:84px 0 72px;background:
   radial-gradient(900px 420px at 78% -12%,rgba(217,119,87,.18),transparent 62%),
@@ -166,6 +178,7 @@ footer{border-top:1px solid var(--line);padding:40px 0 56px;background:var(--bg-
   nav .wrap{height:auto;flex-wrap:wrap;padding-top:10px;padding-bottom:10px;gap:10px}
   .brand{font-size:14px}
   .btn{padding:8px 13px;font-size:13px}
+  .gh-star{padding:6px 10px 6px 8px;font-size:13px}
   .mobile-links{display:flex;width:100%;gap:8px;overflow-x:auto;padding-bottom:2px;-webkit-overflow-scrolling:touch}
   .mobile-links a{flex:0 0 auto;font-size:12.5px;color:var(--muted);padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--panel)}
   .mobile-links a:hover{color:var(--ink);text-decoration:none}
@@ -361,6 +374,11 @@ footer{border-top:1px solid var(--line);padding:40px 0 56px;background:var(--bg-
       <a href="#faq">常见问题</a>
     </div>
     <a class="btn primary" href="https://github.com/crawler-requests/echo-server/releases/latest">下载 Release</a>
+    <a class="gh-star" href="https://github.com/crawler-requests/echo-server" target="_blank" rel="noopener" title="GitHub 仓库 · Star 数实时获取，前端缓存 30 分钟" aria-label="在 GitHub 上加星">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.64 0-.64.23-1.16.6-1.57-.06-.15-.26-.74.06-1.54 0 0 .6-.19 1.97.74.57-.16 1.18-.24 1.79-.24.61 0 1.22.08 1.79.24 1.37-.93 1.97-.74 1.97-.74.32.8.12 1.39.06 1.54.37.41.6.93.6 1.57 0 2.76-1.87 3.44-3.65 3.64.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      <svg class="star-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25l2.36 4.78 5.28.77-3.82 3.72.9 5.26L8 12.27l-4.72 2.48.9-5.26L.36 5.8l5.28-.77L8 .25z"/></svg>
+      <span class="gh-count" id="gh-star-count" data-state="loading" aria-live="polite">…</span>
+    </a>
     <div class="mobile-links" aria-label="页面导航">
       <a href="#features">能力</a>
       <a href="#fingerprints">指纹</a>
@@ -1045,6 +1063,71 @@ if (heroOut) {
     if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
   }), {threshold:.12});
   els.forEach(e => io.observe(e));
+})();
+
+/* 6) GitHub Star 数：右上角徽标 ------------------------------------------ */
+(function(){
+  const REPO = "crawler-requests/echo-server";
+  const API = "https://api.github.com/repos/" + REPO;
+  const KEY = "echo-server:gh-stars";
+  const TTL = 30 * 60 * 1000; // 30 分钟：窗口内不重复请求
+  const el = document.getElementById("gh-star-count");
+  if (!el) return;
+
+  // 数字展示：三位以内原样，千位以上取一位小数的 k（Star 数通常很小）。
+  const fmt = (n) => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k" : String(n);
+  const show = (n, state) => { el.textContent = fmt(n); el.dataset.state = state; };
+
+  // 读 localStorage，任何异常（隐私模式 / 禁用）都静默降级。
+  let cache = null;
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const c = JSON.parse(raw);
+      if (c && typeof c.stars === "number" && typeof c.ts === "number") cache = c;
+    }
+  } catch (_) {}
+
+  const fresh = cache && (Date.now() - cache.ts) < TTL;
+
+  if (fresh) {
+    // 缓存有效：直接用，绝不发请求。
+    show(cache.stars, "cached");
+    return;
+  }
+  if (cache) {
+    // 缓存过期但存在：先展示旧值（标记 stale），后台再尝试刷新；失败时保留旧值。
+    show(cache.stars, "stale");
+  }
+
+  const save = (n) => {
+    try { localStorage.setItem(KEY, JSON.stringify({ stars: n, ts: Date.now() })); } catch (_) {}
+  };
+
+  // 带超时的 fetch：GitHub API 偶尔慢或触发限流（未认证 60 次/小时/IP）。
+  const controller = "AbortController" in window ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
+
+  fetch(API, {
+    headers: { "Accept": "application/vnd.github+json" },
+    signal: controller ? controller.signal : undefined,
+    // 同一会话内允许浏览器 HTTP 缓存参与，但我们自己控制 TTL。
+    cache: "no-store"
+  })
+    .then((r) => {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      // 限流响应是 403 + 文本，r.ok=false 已覆盖；2xx 才是 JSON。
+      return r.json();
+    })
+    .then((d) => {
+      const n = d && d.stargazers_count;
+      if (typeof n === "number") { save(n); show(n, "live"); }
+    })
+    .catch(() => {
+      // 请求失败：若有缓存就保留（已显示 stale），没有就显示占位，点击仍可跳转仓库。
+      if (!cache) { el.textContent = "Star"; el.dataset.state = "error"; }
+    })
+    .finally(() => { if (timer) clearTimeout(timer); });
 })();
 </script>
 
