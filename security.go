@@ -499,14 +499,69 @@ func startMaintenanceWorker() {
 		time.Sleep(30 * time.Second) // let the server finish booting
 		for {
 			purgeExpiredLogs()
+			trimAuditCeiling()
 			_, _ = db.Exec(`DELETE FROM notifications WHERE id NOT IN (SELECT id FROM notifications ORDER BY id DESC LIMIT 500)`)
 			<-ticker.C
 		}
 	}()
 }
 
+// defaultAuditMaxRows bounds audit_log when audit_max_rows is unset. The
+// audit trail had no retention at all: it grew on every admin write and every
+// audit query scanned an ever-larger table. 500k rows is years of ordinary
+// operator activity.
+const defaultAuditMaxRows = 500_000
+
+// trimAuditCeiling deletes the oldest audit_log rows beyond audit_max_rows. 0
+// disables the ceiling.
+func trimAuditCeiling() int64 {
+	limit, err := strconv.Atoi(strings.TrimSpace(GetConfig("audit_max_rows")))
+	if err != nil {
+		limit = defaultAuditMaxRows
+	}
+	if limit <= 0 {
+		return 0
+	}
+	res, err := db.Exec(`DELETE FROM audit_log WHERE id <= (SELECT MAX(id) FROM audit_log) - ?`, limit)
+	if err != nil {
+		return 0
+	}
+	n, _ := res.RowsAffected()
+	if n > 0 {
+		log.Printf("audit retention: trimmed %d rows past the %d-row ceiling", n, limit)
+	}
+	return n
+}
+
+// defaultLogMaxRows is the row ceiling used when the operator left
+// log_max_rows unset: retention by age alone lets a high-traffic instance grow
+// the table (and every console query over it) without bound.
+const defaultLogMaxRows = 1_000_000
+
+// trimLogCeiling deletes the oldest query_log rows beyond log_max_rows. 0
+// disables the ceiling; an unset value means defaultLogMaxRows.
+func trimLogCeiling() int64 {
+	limit, err := strconv.Atoi(strings.TrimSpace(GetConfig("log_max_rows")))
+	if err != nil {
+		limit = defaultLogMaxRows
+	}
+	if limit <= 0 {
+		return 0
+	}
+	res, err := db.Exec(`DELETE FROM query_log WHERE id <= (SELECT MAX(id) FROM query_log) - ?`, limit)
+	if err != nil {
+		return 0
+	}
+	n, _ := res.RowsAffected()
+	if n > 0 {
+		log.Printf("log retention: trimmed %d rows past the %d-row ceiling", n, limit)
+	}
+	return n
+}
+
 // purgeExpiredLogs deletes query_log rows older than log_retention_days.
 func purgeExpiredLogs() int64 {
+	trimLogCeiling()
 	days, _ := strconv.Atoi(GetConfig("log_retention_days"))
 	if days <= 0 {
 		return 0

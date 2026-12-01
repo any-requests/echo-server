@@ -70,6 +70,45 @@ func TestH2SniffConnDropsRunawayBuffer(t *testing.T) {
 	}
 }
 
+// A connection may send CONTINUATION frames that never close a header block,
+// or a stream of PRIORITY frames. The sniffer is a passive recorder on the
+// server's connection path, so both must stay bounded: a peer must not be able
+// to make the server buffer unlimited bytes (or append unlimited priority
+// entries) just by opening one HTTP/2 connection. Verified live: before the
+// cap, CONTINUATION frames accumulated in s.block without limit.
+func TestH2SniffConnBoundsContinuationAndPairedFrames(t *testing.T) {
+	cap := newH2Capture()
+	sc := newH2SniffConn(nil, cap)
+	// Feed a large header block across CONTINUATION frames, END_HEADERS never
+	// set. Each frame is below the per-frame buffer cap.
+	const payloadPerFrame = 64 << 10
+	cont := frame(h2FrameContinuation, 0, 1, make([]byte, payloadPerFrame))
+	// Preface first, then many CONTINUATION frames.
+	sc.feed(append([]byte{}, h2ClientPreface...))
+	for i := 0; i < 64; i++ { // ~4 MB total, well past any reasonable cap
+		sc.feed(cont)
+	}
+	sc.mu.Lock()
+	blockLen := len(sc.block)
+	sc.mu.Unlock()
+	if blockLen > maxH2FrameBuffer {
+		t.Fatalf("CONTINUATION block grew unbounded: %d bytes (cap %d)", blockLen, maxH2FrameBuffer)
+	}
+
+	// Many PRIORITY frames must not append unbounded entries either.
+	pri := frame(h2FramePriority, 0, 1, []byte{0, 0, 0, 0, 16})
+	sc.feed(append([]byte{}, h2ClientPreface...))
+	for i := 0; i < 100000; i++ {
+		sc.feed(pri)
+	}
+	cap.mu.Lock()
+	prioLen := len(cap.priorities)
+	cap.mu.Unlock()
+	if prioLen > 4096 {
+		t.Fatalf("priority entries grew unbounded: %d (cap 4096)", prioLen)
+	}
+}
+
 func TestH2CaptureFromRequestAndSniffEnabled(t *testing.T) {
 	// A request without the context value yields nil, and h2SniffEnabled
 	// follows enable_http2 (empty means on).

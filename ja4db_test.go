@@ -26,6 +26,11 @@ func TestJA4DB_Loaded(t *testing.T) {
 // The most commonly observed Chrome fingerprint in JA4DB must resolve to
 // Chrome with high confidence and a version range.
 func TestLookupJA4_ExactChrome(t *testing.T) {
+	// These tests assume the embedded snapshot is the only provider; the
+	// dataset-engine tests upsert custom providers onto the process-wide
+	// ja4Mgr, and without a reset a shuffled run could see a leftover custom
+	// library shadow the embedded Chrome entry.
+	resetJa4(t)
 	m := lookupJA4("t13d1516h2_8daaf6152771_d8a2da3f94cd")
 	if m == nil {
 		t.Fatal("known Chrome JA4 did not match")
@@ -50,6 +55,7 @@ func TestLookupJA4_ExactChrome(t *testing.T) {
 // A client build newer than the snapshot gets a new extension hash, but the
 // cipher list is unchanged — the prefix tier must still name it.
 func TestLookupJA4_PrefixFallback(t *testing.T) {
+	resetJa4(t)
 	m := lookupJA4("t13d1516h2_8daaf6152771_ffffffffffff")
 	if m == nil {
 		t.Fatal("prefix tier did not match a Chrome-family fingerprint")
@@ -69,6 +75,7 @@ func TestLookupJA4_PrefixFallback(t *testing.T) {
 }
 
 func TestLookupJA4_Unknown(t *testing.T) {
+	resetJa4(t)
 	if m := lookupJA4("t13i9999zz_aaaaaaaaaaaa_bbbbbbbbbbbb"); m != nil {
 		t.Errorf("unknown fingerprint matched %+v", m)
 	}
@@ -80,6 +87,7 @@ func TestLookupJA4_Unknown(t *testing.T) {
 // A UA that contradicts the database verdict must be reported as spoofed and
 // the database's answer must win.
 func TestIdentifyClient_JA4DBChromeWithCurlUA(t *testing.T) {
+	resetJa4(t)
 	hello := ch("t13d1516h2_8daaf6152771_d8a2da3f94cd", "", true, "h2", "http/1.1")
 	got := identifyClient(hello, "curl/8.5.0")
 	if got == nil {

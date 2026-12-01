@@ -56,6 +56,10 @@ const (
 	maxH2FrameBuffer = 1 << 20
 	// maxH2PseudoOrders caps per-connection pseudo-order bookkeeping.
 	maxH2PseudoOrders = 256
+	// maxH2PriorityEntries caps PRIORITY-frame bookkeeping per connection.
+	// The fingerprint is the wire order of the early frames; a peer that floods
+	// PRIORITY must not grow the capture without bound.
+	maxH2PriorityEntries = 4096
 )
 
 // h2SettingsEntry is one SETTINGS id/value pair in wire order.
@@ -124,6 +128,12 @@ func (c *h2Capture) recordSettings(ids []uint16, values []uint32) {
 func (c *h2Capture) recordPriority(p h2PriorityEntry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// A client can send PRIORITY frames indefinitely; keep only the first
+	// maxH2PriorityEntries (the fingerprint is the wire order of the first few
+	// anyway). Without the cap one connection could append unbounded entries.
+	if len(c.priorities) >= maxH2PriorityEntries {
+		return
+	}
 	c.priorities = append(c.priorities, p)
 }
 
@@ -214,6 +224,10 @@ type h2SniffConn struct {
 	prefaced bool   // 24-byte client preface consumed
 	hpack    *hpack.Decoder
 	block    []byte // accumulated header block across CONTINUATION frames
+	// blockOverflow is set once the in-progress header block exceeded the
+	// buffer cap; further chunks for that block are dropped until END_HEADERS
+	// resets the state. A peer must not be able to buffer unbounded bytes.
+	blockOverflow bool
 }
 
 var h2ClientPreface = []byte("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
@@ -336,7 +350,7 @@ func (s *h2SniffConn) handleFrame(typ byte, flags byte, streamID uint32, payload
 			block = block[5:]
 		}
 		if len(block) > 0 {
-			s.block = append(s.block, block...)
+			s.appendHeaderBlock(block)
 		}
 		if flags&h2FlagHeadersEndHeaders != 0 {
 			s.finishHeaderBlock(streamID)
@@ -344,12 +358,30 @@ func (s *h2SniffConn) handleFrame(typ byte, flags byte, streamID uint32, payload
 
 	case h2FrameContinuation:
 		if len(payload) > 0 {
-			s.block = append(s.block, payload...)
+			s.appendHeaderBlock(payload)
 		}
 		if flags&h2FlagHeadersEndHeaders != 0 {
 			s.finishHeaderBlock(streamID)
 		}
 	}
+}
+
+// appendHeaderBlock adds a chunk to the in-progress header block, refusing to
+// let it grow past maxH2FrameBuffer. A peer that sends CONTINUATION frames
+// without ever setting END_HEADERS could otherwise buffer unlimited bytes on
+// one connection (verified: 4 MB grew past the cap). When the cap is hit the
+// block is dropped and header parsing is suppressed until END_HEADERS arrives,
+// so recording degrades to a missed fingerprint rather than unbounded memory.
+func (s *h2SniffConn) appendHeaderBlock(chunk []byte) {
+	if s.blockOverflow {
+		return
+	}
+	if len(s.block)+len(chunk) > maxH2FrameBuffer {
+		s.block = nil
+		s.blockOverflow = true
+		return
+	}
+	s.block = append(s.block, chunk...)
 }
 
 // finishHeaderBlock decodes one complete header block and records the
@@ -358,7 +390,11 @@ func (s *h2SniffConn) handleFrame(typ byte, flags byte, streamID uint32, payload
 func (s *h2SniffConn) finishHeaderBlock(streamID uint32) {
 	block := s.block
 	s.block = nil
-	if len(block) == 0 {
+	overflow := s.blockOverflow
+	s.blockOverflow = false
+	if overflow || len(block) == 0 {
+		// An oversized block was discarded; decoding it would be pointless (and
+		// the remaining fragments were dropped). Resume cleanly on the next block.
 		return
 	}
 	var order []string

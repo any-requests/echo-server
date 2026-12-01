@@ -53,7 +53,7 @@ const RULES = [
 ];
 
 const Notifications: React.FC = () => {
-  const { token } = useSession();
+  const { token, canEdit } = useSession();
   const fail = useApiError();
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
@@ -148,7 +148,7 @@ const Notifications: React.FC = () => {
         extra={
           <Space>
             <Space size={6}><Text type="secondary">自动刷新</Text><Switch size="small" checked={auto} onChange={setAuto} /></Space>
-            <Button icon={<CheckOutlined />} onClick={() => mark()} disabled={!unread}>全部已读</Button>
+            {canEdit && <Button icon={<CheckOutlined />} onClick={() => mark()} disabled={!unread}>全部已读</Button>}
             <Button icon={<ReloadOutlined />} onClick={() => load()} loading={loading}>刷新</Button>
           </Space>
         }
@@ -180,12 +180,16 @@ const Notifications: React.FC = () => {
             extra={
               <Space wrap>
                 <Space size={6}><Text type="secondary">只看未读</Text><Switch size="small" checked={onlyUnread} onChange={setOnlyUnread} /></Space>
-                <Popconfirm title="清理已读通知？" okText="清理" cancelText="取消" onConfirm={() => clear(false)}>
-                  <Button size="small" icon={<DeleteOutlined />}>清理已读</Button>
-                </Popconfirm>
-                <Popconfirm title="清空全部通知？" description="该操作不可撤销。" okText="清空" cancelText="取消" onConfirm={() => clear(true)}>
-                  <Button size="small" danger icon={<DeleteOutlined />}>清空</Button>
-                </Popconfirm>
+                {canEdit && (
+                  <Popconfirm title="清理已读通知？" okText="清理" cancelText="取消" onConfirm={() => clear(false)}>
+                    <Button size="small" icon={<DeleteOutlined />}>清理已读</Button>
+                  </Popconfirm>
+                )}
+                {canEdit && (
+                  <Popconfirm title="清空全部通知？" description="该操作不可撤销。" okText="清空" cancelText="取消" onConfirm={() => clear(true)}>
+                    <Button size="small" danger icon={<DeleteOutlined />}>清空</Button>
+                  </Popconfirm>
+                )}
               </Space>
             }
             styles={{ body: { padding: items.length ? '8px 0' : 0 } }}
@@ -226,7 +230,11 @@ const Notifications: React.FC = () => {
                     <List.Item
                       style={{ padding: '14px 20px', background: item.read ? undefined : '#fbfcff' }}
                       actions={[
-                        !item.read ? <Button key="read" type="link" size="small" onClick={() => mark(item.id)}>标记已读</Button> : <Text key="done" type="secondary" style={{ fontSize: 12 }}>已读</Text>,
+                        !item.read
+                          ? (canEdit
+                              ? <Button key="read" type="link" size="small" onClick={() => mark(item.id)}>标记已读</Button>
+                              : <Text key="unread" type="secondary" style={{ fontSize: 12 }}>未读</Text>)
+                          : <Text key="done" type="secondary" style={{ fontSize: 12 }}>已读</Text>,
                       ]}
                     >
                       <List.Item.Meta
