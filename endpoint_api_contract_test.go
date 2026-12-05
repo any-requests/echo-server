@@ -18,7 +18,7 @@ func registeredAPIPaths() []string {
 		"/api/apikeys", "/api/audit", "/api/audit/export.csv", "/api/config",
 		"/api/datasets", "/api/datasets/sync", "/api/endpoints", "/api/export/config.json",
 		"/api/export/logs.csv", "/api/export/logs.json", "/api/export/users.csv",
-		"/api/export/users.json", "/api/github", "/api/ip/history", "/api/ip/lookup",
+		"/api/export/users.json", "/api/github", "/api/public/github", "/api/ip/history", "/api/ip/lookup",
 		"/api/ip/lookup/bulk", "/api/ipproviders", "/api/ipproviders/test",
 		"/api/ja4/search", "/api/ja4/stats", "/api/ja4providers", "/api/ja4providers/sync",
 		"/api/login", "/api/logs", "/api/me", "/api/me/password", "/api/metrics/summary",

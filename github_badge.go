@@ -159,6 +159,31 @@ func fetchGitHubStars(repo string) (int, time.Time, bool) {
 	return doc.Stars, time.Now().UTC(), true
 }
 
+// githubPublicBadgeHandler serves the badge to pages that are visible before
+// login (the login and first-run setup screens). It returns only the repository
+// link the operator configured — never the star count, and it never triggers an
+// upstream GitHub call.
+//
+// Stars are deliberately excluded: GitHub's unauthenticated API limit is 60
+// requests/hour per egress IP and the cache is process-wide, so letting
+// anonymous visitors drive that counter would let them exhaust the budget that
+// every logged-in user's badge shares. The logged-in badge keeps its stars from
+// /api/github; the login page shows same link without a count.
+func githubPublicBadgeHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	repo := githubRepo()
+	if !validGitHubRepo(repo) {
+		repo = defaultGitHubRepo
+	}
+	writeJSON(w, map[string]any{
+		"repo": repo,
+		"url":  "https://github.com/" + repo,
+	})
+}
+
 // githubBadgeHandler serves the badge state to the console. It is not on the
 // echo path and never exposes anything the console could not already read.
 func githubBadgeHandler(w http.ResponseWriter, r *http.Request) {

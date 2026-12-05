@@ -279,6 +279,15 @@ body {
   display: grid;
   grid-template-columns: 1.05fr 0.95fr;
   background: #fff;
+  position: relative;
+}
+/* The repo badge on the login / setup screens sits in the top-right corner of
+   the form column, on every viewport. */
+.auth-page > .github-badge {
+  position: absolute;
+  top: 20px;
+  right: 24px;
+  z-index: 5;
 }
 .auth-brand {
   position: relative;

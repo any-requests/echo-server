@@ -269,6 +269,10 @@ func main() {
 		// GitHub badge for the console header; the star count is cached for 30
 		// minutes (see github_badge.go), so this endpoint is cheap to poll.
 		mux.HandleFunc("/api/github", authMiddleware(githubBadgeHandler))
+		// Public counterpart for the login / first-run screens: repo link only,
+		// no stars and no upstream call, so anonymous visitors cannot exhaust the
+		// shared GitHub API budget.
+		mux.HandleFunc("/api/public/github", githubPublicBadgeHandler)
 		// Legacy JA4 endpoints remain as aliases for the "ja4" dataset.
 		mux.HandleFunc("/api/ja4providers", adminWriteMiddleware(ja4providersHandler))
 		mux.HandleFunc("/api/ja4providers/sync", adminWriteMiddleware(ja4providersSyncHandler))

@@ -1,8 +1,11 @@
 import React, { ReactNode } from 'react';
 import { DatabaseOutlined, ScanOutlined, GlobalOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+import GitHubBadge from './GitHubBadge';
 
 const AuthShell: React.FC<{ children: ReactNode }> = ({ children }) => (
   <div className="auth-page">
+    {/* The repo badge appears on every screen, including the pre-login ones. */}
+    <GitHubBadge />
     <section className="auth-brand">
       <div className="sider-brand" style={{ cursor: 'default' }}>
         <div className="brand-mark">E</div>

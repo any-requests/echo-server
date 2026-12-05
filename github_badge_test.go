@@ -128,3 +128,58 @@ func TestGitHubStars_DifferentRepoRefetches(t *testing.T) {
 		t.Fatalf("served the old repo's count (%d) for new/repo", stars)
 	}
 }
+
+// The login/setup badge is served before any session exists, so it must answer
+// without authentication. It returns the configured link but never a star
+// count, and it must not touch the upstream cache (an anonymous page load must
+// not be able to spend the shared 60/hour GitHub budget).
+func TestPublicGitHubBadge_NoAuthNoStars(t *testing.T) {
+	_ = SetConfig("github_repo", "crawler-requests/echo-server")
+	t.Cleanup(func() { _ = SetConfig("github_repo", "") })
+
+	// Poison the cache and mark an attempt as just-made; the public handler
+	// must not consult or move it.
+	fresh := time.Now()
+	setGitHubCacheForTest(t, "crawler-requests/echo-server", 999, true, fresh, fresh)
+	before := githubStarState.attemptAt
+
+	req := httptest.NewRequest(http.MethodGet, "/api/public/github", nil)
+	rec := httptest.NewRecorder()
+	githubPublicBadgeHandler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 without auth", rec.Code)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc["repo"] != "crawler-requests/echo-server" {
+		t.Fatalf("repo = %v", doc["repo"])
+	}
+	if doc["url"] != "https://github.com/crawler-requests/echo-server" {
+		t.Fatalf("url = %v", doc["url"])
+	}
+	if _, hasStars := doc["stars"]; hasStars {
+		t.Fatal("public badge must not expose a star count")
+	}
+	if !githubStarState.attemptAt.Equal(before) {
+		t.Fatal("public badge triggered an upstream fetch attempt")
+	}
+}
+
+// An invalid configured repo falls back to the built-in one instead of
+// rendering a broken link on the login page.
+func TestPublicGitHubBadge_FallsBackOnInvalidRepo(t *testing.T) {
+	_ = SetConfig("github_repo", "../etc/passwd")
+	t.Cleanup(func() { _ = SetConfig("github_repo", "") })
+	req := httptest.NewRequest(http.MethodGet, "/api/public/github", nil)
+	rec := httptest.NewRecorder()
+	githubPublicBadgeHandler(rec, req)
+	var doc map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc["repo"] != defaultGitHubRepo {
+		t.Fatalf("repo = %v, want fallback %q", doc["repo"], defaultGitHubRepo)
+	}
+}

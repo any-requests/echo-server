@@ -72,6 +72,7 @@ var endpointDocs = []endpointDoc{
 	{"DELETE", "/api/views", "删除筛选视图", "集成", "user"},
 	{"GET", "/api/system", "运行时与版本信息", "运维", "user"},
 	{"GET", "/api/github", "仓库星标徽章（缓存）", "运维", "user"},
+	{"GET", "/api/public/github", "仓库链接徽章（登录页使用，不含星标）", "运维", "public"},
 	{"GET", "/api/endpoints", "端点的可读目录（本页数据源）", "运维", "user"},
 	{"GET", "/api/system/environment", "非敏感环境配置", "运维", "admin"},
 	{"GET", "/api/system/backup", "下载 SQLite 备份；加 ?encrypt=1 则用 AES-256-GCM 密封（密钥由签名密钥派生）。未加密的备份含明文 api_token / jwt_secret，须按密钥保管", "运维", "admin"},
