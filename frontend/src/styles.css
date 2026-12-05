@@ -1,7 +1,10 @@
 :root {
-  --brand: #5b5bd6;
-  --brand-strong: #4f46e5;
-  --brand-soft: #eef2ff;
+  /* Light, teal-leaning brand system. The previous indigo/violet brand
+     (#5b5bd6 / #4f46e5) rendered as purple across menus, buttons, tabs and
+     headers; the console is explicitly a light theme with no purple. */
+  --brand: #0f7a99;
+  --brand-strong: #0a6289;
+  --brand-soft: #e8f4fa;
   --ink: #0f172a;
   --muted: #64748b;
   --line: #e8edf5;
@@ -30,12 +33,12 @@ body {
   border-radius: 11px;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #6366f1 0%, #22d3ee 100%);
+  background: linear-gradient(135deg, #0e8bb5 0%, #22d3ee 100%);
   color: #fff;
   font-weight: 800;
   font-size: 18px;
   letter-spacing: -0.5px;
-  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.35);
+  box-shadow: 0 6px 18px rgba(14, 139, 181, 0.32);
   flex: none;
 }
 
@@ -218,8 +221,8 @@ body {
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
 }
 .quick-tile:hover {
-  border-color: #c7d2fe;
-  background: #fbfcff;
+  border-color: #a8dced;
+  background: #f6fcfe;
 }
 .quick-tile .q-icon { font-size: 20px; color: var(--brand); }
 .quick-tile .q-title { font-weight: 650; margin-top: 10px; font-size: 14px; }
@@ -282,9 +285,9 @@ body {
   overflow: hidden;
   padding: 48px 56px;
   color: var(--ink);
-  background: radial-gradient(90% 70% at 15% 0%, #eef2ff 0%, transparent 60%),
+  background: radial-gradient(90% 70% at 15% 0%, #e8f4fa 0%, transparent 60%),
     radial-gradient(70% 60% at 90% 100%, #ecfeff 0%, transparent 55%),
-    linear-gradient(150deg, #ffffff 0%, #f7f8ff 55%, #ffffff 100%);
+    linear-gradient(150deg, #ffffff 0%, #f5fbfd 55%, #ffffff 100%);
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
@@ -294,8 +297,8 @@ body {
   content: '';
   position: absolute;
   inset: 0;
-  background-image: linear-gradient(rgba(99, 102, 241, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(99, 102, 241, 0.06) 1px, transparent 1px);
+  background-image: linear-gradient(rgba(15, 122, 153, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 122, 153, 0.07) 1px, transparent 1px);
   background-size: 42px 42px;
   mask-image: radial-gradient(70% 70% at 35% 40%, #000 0%, transparent 100%);
   pointer-events: none;
@@ -315,7 +318,7 @@ body {
 .auth-features li { display: flex; align-items: center; gap: 10px; color: #475569; font-size: 13px; }
 .auth-features .f-icon {
   width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
-  background: #eef2ff; color: var(--brand-strong); font-size: 13px; flex: none;
+  background: #e8f4fa; color: var(--brand-strong); font-size: 13px; flex: none;
 }
 .auth-foot { color: #94a3b8; font-size: 12px; }
 .auth-form-wrap { display: flex; align-items: center; justify-content: center; padding: 40px 24px; background: #f7f9fc; }
@@ -336,6 +339,17 @@ body {
 
 /* ---------- misc ---------- */
 .section-note { color: var(--muted); font-size: 12px; line-height: 1.65; margin: 12px 0 0; }
+
+/* Interface density (System → 界面密度). The setting used to be stored and
+   never read; these rules are what makes 紧凑 actually tighten the console. */
+html[data-density="compact"] .app-content { padding: 16px 20px 28px; }
+html[data-density="compact"] .ant-card-body { padding: 14px 16px; }
+html[data-density="compact"] .stat-card .ant-card-body { padding: 14px 16px 12px; }
+html[data-density="compact"] .stat-value { font-size: 24px; margin-top: 8px; }
+html[data-density="compact"] .page-header { margin-bottom: 14px; }
+html[data-density="compact"] .page-header h1 { font-size: 21px; }
+html[data-density="compact"] .provider-row { padding: 7px 2px; }
+html[data-density="compact"] .ant-table-wrapper .ant-table-tbody > tr > td { padding-top: 6px; padding-bottom: 6px; }
 .ant-tag { border-radius: 999px; padding-inline: 9px; }
 .ant-btn-primary { box-shadow: none; }
 .ant-layout { background: var(--bg); }

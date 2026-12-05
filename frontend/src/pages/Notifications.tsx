@@ -33,6 +33,7 @@ import {
 import { NotificationItem, fmtTime, getJSON, postJSON } from '../api';
 import { useApiError } from '../hooks';
 import { useSession } from '../session';
+import { useNavigate } from 'react-router-dom';
 import PageHeader from '../components/PageHeader';
 
 const { Text, Paragraph } = Typography;
@@ -54,6 +55,7 @@ const RULES = [
 
 const Notifications: React.FC = () => {
   const { token, canEdit } = useSession();
+  const navigate = useNavigate();
   const fail = useApiError();
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
@@ -275,7 +277,7 @@ const Notifications: React.FC = () => {
                         <Text>{s.label}</Text>
                         <Text type="secondary">{s.count}</Text>
                       </div>
-                      <Progress percent={Math.round((s.count / max) * 100)} showInfo={false} size="small" strokeColor="#5b5bd6" />
+                      <Progress percent={Math.round((s.count / max) * 100)} showInfo={false} size="small" strokeColor="#0f7a99" />
                     </div>
                   );
                 })}
@@ -310,7 +312,7 @@ const Notifications: React.FC = () => {
                   <div className="s-title">Webhook</div>
                   <div className="s-desc">把同一事件推送到 Slack / Telegram / 自建系统。</div>
                 </div>
-                <Button size="small" onClick={() => { window.location.href = '/ui/integrations'; }}>配置</Button>
+                <Button size="small" onClick={() => { navigate('/integrations'); }}>配置</Button>
               </div>
               <div className="setting-tile">
                 <div>

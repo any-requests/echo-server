@@ -33,6 +33,9 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      - name: Colour gate (no purple / violet / indigo accents)
+        run: python3 tools/colour-gate.py
+
       - name: Build frontend (required by //go:embed)
         working-directory: frontend
         run: |

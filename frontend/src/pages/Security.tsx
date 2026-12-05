@@ -346,7 +346,7 @@ const Security: React.FC = () => {
         <Card title="回显接口鉴权">
           <div className="setting-tile" style={{ marginBottom: 18 }}>
             <div>
-              <div className="s-title"><SafetyCertificateOutlined style={{ color: '#6366f1', marginRight: 8 }} />要求调用方携带凭据</div>
+              <div className="s-title"><SafetyCertificateOutlined style={{ color: '#0e8bb5', marginRight: 8 }} />要求调用方携带凭据</div>
               <div className="s-desc">开启后，/echo 只接受 JWT、共享 API Token 或命名 API Key。</div>
             </div>
             <Switch

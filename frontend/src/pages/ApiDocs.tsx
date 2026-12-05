@@ -12,7 +12,7 @@ const METHOD_COLOR: Record<string, string> = {
   GET: 'blue',
   POST: 'green',
   PUT: 'gold',
-  PATCH: 'purple',
+  PATCH: 'cyan',
   DELETE: 'red',
 };
 
@@ -61,12 +61,26 @@ const ApiDocs: React.FC = () => {
     }
   };
 
+  // OpenAPI JSON with the session token. A bare href in a new tab cannot send
+  // Authorization; when metrics/openapi are gated that request 401'd.
+  const openOpenAPI = async () => {
+    try {
+      const res = await fetch('/api/openapi.json', { headers: { Authorization: 'Bearer ' + token } });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      const text = await res.text();
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      fail(err);
+    }
+  };
+
   return (
     <>
       <PageHeader
         title="API 文档"
         description="控制台与回显接口的端点清单。除公开端点外，使用 Bearer JWT、共享 Token 或 X-API-Key 鉴权。"
-        extra={<Button icon={<DownloadOutlined />} href="/api/openapi.json" target="_blank">OpenAPI JSON</Button>}
+        extra={<Button icon={<DownloadOutlined />} onClick={openOpenAPI}>OpenAPI JSON</Button>}
       />
 
       <Alert

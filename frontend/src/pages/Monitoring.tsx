@@ -23,7 +23,7 @@ const CONN_LABEL: Record<string, string> = {
   unknown: '未知',
 };
 
-const BucketList: React.FC<{ data: Bucket[]; empty: string; color?: string }> = ({ data, empty, color = '#5b5bd6' }) => {
+const BucketList: React.FC<{ data: Bucket[]; empty: string; color?: string }> = ({ data, empty, color = '#0f7a99' }) => {
   if (!data.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={empty} />;
   const max = Math.max(...data.map(d => d.count), 1);
   return (
@@ -50,6 +50,23 @@ const Monitoring: React.FC = () => {
   const [datasets, setDatasets] = useState<Dataset[]>([]);
   const [chain, setChain] = useState<IPProvider[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // /metrics and /api/openapi.json may require a credential (metrics_public=
+  // false). A plain <a href target=_blank> cannot carry the Authorization
+  // header, so "打开" always returned 401 in that mode. Fetch with the token
+  // and show the body in a blob URL, which works for both public and gated
+  // deployments.
+  const openAuthenticated = async (path: string) => {
+    try {
+      const res = await fetch(path, { headers: { Authorization: 'Bearer ' + token } });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      const text = await res.text();
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      fail(err);
+    }
+  };
 
   const load = async (h = hours) => {
     setLoading(true);
@@ -243,14 +260,14 @@ const Monitoring: React.FC = () => {
                     <div className="s-title">Prometheus 指标</div>
                     <div className="s-desc mono">GET /metrics</div>
                   </div>
-                  <Button size="small" href="/metrics" target="_blank">打开</Button>
+                  <Button size="small" onClick={() => openAuthenticated('/metrics')}>打开</Button>
                 </div>
                 <div className="setting-tile">
                   <div>
                     <div className="s-title">OpenAPI 文档</div>
                     <div className="s-desc mono">GET /api/openapi.json</div>
                   </div>
-                  <Button size="small" href="/api/openapi.json" target="_blank">打开</Button>
+                  <Button size="small" onClick={() => openAuthenticated('/api/openapi.json')}>打开</Button>
                 </div>
                 <div className="setting-tile">
                   <div>
@@ -264,7 +281,7 @@ const Monitoring: React.FC = () => {
                     <div className="s-title">查询记录存储</div>
                     <div className="s-desc">{sys ? fmtBytes(sys.db_size) : '—'} · {sys?.db_path || ''}</div>
                   </div>
-                  <DatabaseOutlined style={{ color: '#5b5bd6', fontSize: 18 }} />
+                  <DatabaseOutlined style={{ color: '#0f7a99', fontSize: 18 }} />
                 </div>
               </Space>
             </Card>

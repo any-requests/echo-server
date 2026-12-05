@@ -35,9 +35,9 @@ const { Text, Paragraph } = Typography;
 
 const ACTION_COLOR: Record<string, string> = {
   config: 'blue',
-  user: 'purple',
+  user: 'cyan',
   apikey: 'gold',
-  webhook: 'cyan',
+  webhook: 'teal',
   security: 'red',
   system: 'orange',
 };
@@ -247,7 +247,7 @@ const Audit: React.FC = () => {
                       showInfo={false}
                       size="small"
                       strokeColor={
-                        a.action === 'security' ? '#f04438' : a.action === 'system' ? '#f79009' : a.action === 'user' ? '#7c3aed' : '#5b5bd6'
+                        a.action === 'security' ? '#f04438' : a.action === 'system' ? '#f79009' : a.action === 'user' ? '#0a6289' : '#0f7a99'
                       }
                     />
                   </div>

@@ -129,7 +129,7 @@ const Fingerprints: React.FC = () => {
                 title: '置信度',
                 dataIndex: 'confidence',
                 width: 160,
-                render: (v: number) => <Progress percent={Math.round(v * 100)} size="small" strokeColor={(v || 0) >= 0.8 ? '#12b76a' : (v || 0) >= 0.55 ? '#5b5bd6' : '#f79009'} />,
+                render: (v: number) => <Progress percent={Math.round(v * 100)} size="small" strokeColor={(v || 0) >= 0.8 ? '#12b76a' : (v || 0) >= 0.55 ? '#0f7a99' : '#f79009'} />,
               },
               {
                 title: '观测数',
@@ -159,7 +159,7 @@ const Fingerprints: React.FC = () => {
             size="small"
             pagination={false}
             columns={[
-              { title: 'Provider', dataIndex: 'name', render: (v: string) => <Tag color="purple">{v}</Tag> },
+              { title: 'Provider', dataIndex: 'name', render: (v: string) => <Tag color="cyan">{v}</Tag> },
               { title: '条目', dataIndex: 'entries', render: (v: number) => v.toLocaleString() },
               { title: '观测', dataIndex: 'observations', render: (v: number) => v.toLocaleString() },
               { title: '来源', dataIndex: 'source', ellipsis: true },

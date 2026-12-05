@@ -35,11 +35,14 @@ const TOKEN_KEY = 'echo_token';
 const themeConfig = {
   algorithm: theme.defaultAlgorithm,
   token: {
-    colorPrimary: '#5b5bd6',
-    colorInfo: '#5b5bd6',
+    // Light + teal brand. Deliberately no indigo/violet: the console is a
+    // light theme and any purple in primary/accent colours violates that.
+    colorPrimary: '#0f7a99',
+    colorInfo: '#0f7a99',
     colorSuccess: '#12b76a',
     colorWarning: '#f79009',
     colorError: '#f04438',
+    colorLink: '#0f7a99',
     borderRadius: 10,
     fontSize: 14,
     fontFamily:
@@ -51,11 +54,12 @@ const themeConfig = {
   },
   components: {
     Card: { borderRadiusLG: 16 },
-    Table: { headerBg: '#f7f9fc', headerColor: '#475569', rowHoverBg: '#f8faff', borderColor: '#eef2f7' },
-    Menu: { itemBg: 'transparent', itemSelectedBg: '#eef2ff', itemSelectedColor: '#4f46e5' },
+    Table: { headerBg: '#f7f9fc', headerColor: '#475569', rowHoverBg: '#f6fbfd', borderColor: '#eef2f7' },
+    Menu: { itemBg: 'transparent', itemSelectedBg: '#e8f4fa', itemSelectedColor: '#0a6289' },
     Layout: { headerBg: '#ffffff', siderBg: '#ffffff' },
     Modal: { borderRadiusLG: 16 },
-    Segmented: { trackBg: '#eef2f9' },
+    Segmented: { trackBg: '#eef4f9' },
+    Tag: { defaultBg: '#f1f5f9' },
   },
 };
 
@@ -77,7 +81,7 @@ const Loading: React.FC<{ text: string }> = ({ text }) => (
   </div>
 );
 
-const App: React.FC = () => {
+const App: React.FC<{ onDensity: (d: string) => void }> = ({ onDensity }) => {
   const [token, setToken] = useState<string>(() => localStorage.getItem(TOKEN_KEY) || '');
   const [me, setMe] = useState<User | null>(null);
   const [booting, setBooting] = useState(true);
@@ -136,6 +140,23 @@ const App: React.FC = () => {
       cancelled = true;
     };
   }, [token]);
+
+  // Operator-chosen interface density (System → 界面密度). AppLayout already
+  // reads site_name from /api/config; read density here so the whole tree can
+  // react to it, and seed it from the server before the first paint settles.
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    fetch('/api/config', { headers: { Authorization: 'Bearer ' + token } })
+      .then(res => (res.ok ? res.json() : null))
+      .then((cfg: Record<string, string> | null) => {
+        if (!cancelled && cfg?.density) onDensity(cfg.density);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [token, onDensity]);
 
   // Without a session, ask whether this is a fresh install (first-admin
   // wizard) and whether self-registration is open.
@@ -215,14 +236,26 @@ const App: React.FC = () => {
   return content;
 };
 
-const Root: React.FC = () => (
-  <ConfigProvider locale={zhCN} theme={themeConfig}>
-    <AntApp>
-      <BrowserRouter basename="/ui">
-        <App />
-      </BrowserRouter>
-    </AntApp>
-  </ConfigProvider>
-);
+const Root: React.FC = () => {
+  // The operator's "界面密度" setting was previously stored but never read,
+  // so switching to 紧凑 did nothing. Apply it on boot and whenever it is
+  // saved, and persist the last value locally so it survives a reload before
+  // /api/config answers.
+  const [density, setDensity] = useState<string>(() => localStorage.getItem('echo_density') || 'default');
+  useEffect(() => {
+    document.documentElement.setAttribute('data-density', density === 'compact' ? 'compact' : 'default');
+    try { localStorage.setItem('echo_density', density); } catch { /* ignore */ }
+  }, [density]);
+
+  return (
+    <ConfigProvider locale={zhCN} theme={themeConfig}>
+      <AntApp>
+        <BrowserRouter basename="/ui">
+          <App onDensity={setDensity} />
+        </BrowserRouter>
+      </AntApp>
+    </ConfigProvider>
+  );
+};
 
 export default Root;

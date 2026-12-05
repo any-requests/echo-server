@@ -35,6 +35,7 @@ import {
 import { APIKey, AuditEntry, Config, fmtTime, getJSON, postJSON } from '../api';
 import { useApiError } from '../hooks';
 import { useSession } from '../session';
+import { useNavigate } from 'react-router-dom';
 import PageHeader from '../components/PageHeader';
 
 const { Text, Paragraph } = Typography;
@@ -56,6 +57,7 @@ const AUTH_MATRIX = [
 
 const Access: React.FC = () => {
   const { token, canEdit } = useSession();
+  const navigate = useNavigate();
   const fail = useApiError();
   const [cfg, setCfg] = useState<Config>({});
   const [keys, setKeys] = useState<APIKey[]>([]);
@@ -255,7 +257,7 @@ defer resp.Body.Close()`,
               <div className="setting-tile" style={{ marginBottom: 18 }}>
                 <div>
                   <div className="s-title">
-                    <SafetyCertificateOutlined style={{ color: '#6366f1', marginRight: 8 }} />
+                    <SafetyCertificateOutlined style={{ color: '#0e8bb5', marginRight: 8 }} />
                     要求调用方携带 Token
                   </div>
                   <div className="s-desc">
@@ -315,7 +317,7 @@ defer resp.Body.Close()`,
                     <div>
                       <div className="s-title"><KeyOutlined style={{ marginRight: 6 }} />命名 API Key</div>
                       <div className="s-desc">按调用方分别签发、可设置 scope 与过期时间、可单独停用，适合 CI 与多租户场景。</div>
-                      <Button size="small" style={{ marginTop: 8 }} onClick={() => { window.location.href = '/ui/security'; }}>前往密钥管理</Button>
+                      <Button size="small" style={{ marginTop: 8 }} onClick={() => { navigate('/security'); }}>前往密钥管理</Button>
                     </div>
                   </div>
                 </Col>
@@ -359,7 +361,7 @@ defer resp.Body.Close()`,
                   </Paragraph>
                 </div>
                 <div>
-                  <Tag color="purple">Shared Token</Tag>
+                  <Tag color="cyan">Shared Token</Tag>
                   <Paragraph type="secondary" style={{ margin: '6px 0 0' }}>
                     单一长期凭据，适合脚本与内部集成；持有即拥有匿名回显权限。
                   </Paragraph>
@@ -425,7 +427,7 @@ defer resp.Body.Close()`,
                   { title: '端点', dataIndex: 'endpoint', render: (v: string) => <span className="mono">{v}</span> },
                   { title: '匿名', dataIndex: 'anon', width: 150, render: (v: string) => <Text type="secondary">{v}</Text> },
                   { title: 'JWT', dataIndex: 'jwt', width: 90, render: (v: string) => <Tag color={v.startsWith('✗') ? 'default' : 'blue'}>{v}</Tag> },
-                  { title: '共享 Token', dataIndex: 'shared', width: 100, render: (v: string) => <Tag color={v.startsWith('✓') ? 'purple' : 'default'}>{v}</Tag> },
+                  { title: '共享 Token', dataIndex: 'shared', width: 100, render: (v: string) => <Tag color={v.startsWith('✓') ? 'cyan' : 'default'}>{v}</Tag> },
                   { title: 'API Key', dataIndex: 'key', width: 110, render: (v: string) => <Tag color={v.startsWith('✓') || v === 'viewer/admin' ? 'gold' : 'default'}>{v}</Tag> },
                 ]}
               />

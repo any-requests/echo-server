@@ -48,12 +48,12 @@ const KIND_LABEL: Record<string, string> = {
 const KIND_COLOR: Record<string, string> = {
   builtin: 'default',
   http: 'geekblue',
-  command: 'purple',
+  command: 'cyan',
 };
 
 const chainStatus = (p: IPProvider) => {
   if (!p.enabled) return <Tag>已禁用</Tag>;
-  if (p.gated) return <Tag color="purple">已拦截</Tag>;
+  if (p.gated) return <Tag color="cyan">已拦截</Tag>;
   if (p.status === 'ok') return <Tag color="success">正常</Tag>;
   if (p.status === 'error') return <Tag color="error">错误</Tag>;
   if (p.status === 'empty') return <Tag color="warning">无结果</Tag>;
@@ -277,7 +277,7 @@ const IPChain: React.FC = () => {
               description: (
                 <Space size={4} wrap>
                   <Tag color={KIND_COLOR[p.kind] || 'default'} style={{ marginInlineEnd: 0 }}>P{p.priority}</Tag>
-                  <Tag color={p.gated ? 'purple' : p.status === 'ok' ? 'success' : p.status === 'error' ? 'error' : 'warning'} style={{ marginInlineEnd: 0 }}>
+                  <Tag color={p.gated ? 'cyan' : p.status === 'ok' ? 'success' : p.status === 'error' ? 'error' : 'warning'} style={{ marginInlineEnd: 0 }}>
                     {p.gated ? '已拦截' : p.status || '待命'}
                   </Tag>
                 </Space>
@@ -403,9 +403,9 @@ const IPChain: React.FC = () => {
         </Col>
 
         <Col xs={24} xl={8}>
-          <Card title="链路测试" extra={<ExperimentOutlined style={{ color: '#6366f1' }} />}>
+          <Card title="链路测试" extra={<ExperimentOutlined style={{ color: '#0e8bb5' }} />}>
             <Paragraph type="secondary">
-              绕过结果缓存，立即用当前链路查询一个 IP，并显示最终胜出的 Provider。
+              绕过结果缓存，立即用当前链路查询一个 IP，并显示最终胜出的 Provider。写操作需要管理员权限。
             </Paragraph>
             <Space.Compact style={{ width: '100%' }}>
               <Input
@@ -414,7 +414,7 @@ const IPChain: React.FC = () => {
                 placeholder="例如 8.8.8.8"
                 onPressEnter={runTest}
               />
-              <Button type="primary" icon={<ThunderboltOutlined />} loading={testing} onClick={runTest}>
+              <Button type="primary" icon={<ThunderboltOutlined />} loading={testing} disabled={!canEdit} onClick={runTest}>
                 测试
               </Button>
             </Space.Compact>

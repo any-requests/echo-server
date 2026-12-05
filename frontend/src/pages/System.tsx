@@ -75,6 +75,12 @@ const System: React.FC = () => {
     setSaving(true);
     try {
       await postJSON('/api/config', token, patch);
+      // 界面密度 is a document-level attribute, applied by Root; setting it here
+      // makes the change visible immediately instead of only after a reload.
+      if ('density' in patch) {
+        document.documentElement.setAttribute('data-density', patch.density === 'compact' ? 'compact' : 'default');
+        try { localStorage.setItem('echo_density', patch.density); } catch { /* ignore */ }
+      }
       message.success(label + '已保存');
       await load();
     } catch (err) {
@@ -129,7 +135,7 @@ const System: React.FC = () => {
                     </Form.Item>
                   </Col>
                   <Col xs={24} md={12}>
-                    <Form.Item label="时区">
+                    <Form.Item label="时区" extra="当前仅影响回显的站点元数据；控制台时间按浏览器本地时区显示。">
                       <Select
                         disabled={!canEdit}
                         value={cfg.timezone || 'Asia/Shanghai'}
@@ -144,7 +150,7 @@ const System: React.FC = () => {
                 </Form.Item>
                 <Row gutter={12}>
                   <Col xs={24} md={12}>
-                    <Form.Item label="界面语言">
+                    <Form.Item label="界面语言" extra="当前控制台仅提供简体中文；切换语言尚未实现，此选项保存后不生效。">
                       <Select
                         disabled={!canEdit}
                         value={cfg.locale || 'zh-CN'}
@@ -197,7 +203,7 @@ const System: React.FC = () => {
               >
                 保存站点设置
               </Button>
-              <p className="section-note">语言与密度为界面偏好预留值；当前控制台默认简体中文、标准密度。</p>
+              <p className="section-note">保存后立即生效；界面语言为预留项，切换尚未实现。</p>
             </Card>
 
             <Card title="回显字段开关" style={{ marginTop: 16 }}>
