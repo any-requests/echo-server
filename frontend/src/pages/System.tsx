@@ -177,7 +177,7 @@ const System: React.FC = () => {
                   <Input
                     disabled={!canEdit}
                     value={cfg.github_repo || ''}
-                    placeholder="crawler-requests/echo-server"
+                    placeholder="any-requests/echo-server"
                     onChange={e => setCfg(p => ({ ...p, github_repo: e.target.value }))}
                   />
                 </Form.Item>

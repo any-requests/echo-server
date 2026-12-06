@@ -64,10 +64,10 @@ All notable changes to this project are documented here. The format follows
 
 - **Releases publish a container image to GHCR, so deploying is a pull.** `release.yml` now has an
   `image` job that builds `linux/amd64` and `linux/arm64` with Buildx and pushes
-  `ghcr.io/crawler-requests/echo-server` under `v1.2.3`, `1.2`, `1` and `latest`. GHCR is free for
+  `ghcr.io/any-requests/echo-server` under `v1.2.3`, `1.2`, `1` and `latest`. GHCR is free for
   public repositories and the job authenticates with the default `GITHUB_TOKEN` (`packages: write`),
   so no extra secret is needed. README (both languages) and the site now show
-  `docker run … ghcr.io/crawler-requests/echo-server:latest` instead of a local `docker build`, and
+  `docker run … ghcr.io/any-requests/echo-server:latest` instead of a local `docker build`, and
   document that the container runs as UID 10001 — a named volume gets the right ownership, a
   bind-mounted host directory must be `chown 10001:10001` first (verified: binding a root-owned
   directory made the container exit with `unable to open database file`).
@@ -255,7 +255,7 @@ First public release. One self-contained Go binary with the React console embedd
 - **Build & release** — `Makefile`, `//go:embed` single binary, GoReleaser (6 platform targets,
   archives, checksums), GitHub Actions CI and tag-triggered releases, Dockerfile.
 
-[Unreleased]: https://github.com/crawler-requests/echo-server/compare/v1.0.3...HEAD
-[1.0.3]: https://github.com/crawler-requests/echo-server/releases/tag/v1.0.3
-[0.0.1]: https://github.com/crawler-requests/echo-server/releases/tag/v0.0.1
-[1.0.0]: https://github.com/crawler-requests/echo-server/releases/tag/v1.0.0
+[Unreleased]: https://github.com/any-requests/echo-server/compare/v1.0.3...HEAD
+[1.0.3]: https://github.com/any-requests/echo-server/releases/tag/v1.0.3
+[0.0.1]: https://github.com/any-requests/echo-server/releases/tag/v0.0.1
+[1.0.0]: https://github.com/any-requests/echo-server/releases/tag/v1.0.0

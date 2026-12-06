@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/crawler-requests/echo-server/iplookup"
+	"github.com/any-requests/echo-server/iplookup"
 )
 
 func TestCanonicalIP(t *testing.T) {

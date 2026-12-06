@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/crawler-requests/echo-server/ipclass"
+	"github.com/any-requests/echo-server/ipclass"
 )
 
 // residentialProxyExample is a /32 shipped in ipclass/data/residential_proxy_ranges.csv

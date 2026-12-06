@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/crawler-requests/echo-server/safeurl"
+	"github.com/any-requests/echo-server/safeurl"
 )
 
 // Remote-provider tests stand up httptest servers on 127.0.0.1, which the

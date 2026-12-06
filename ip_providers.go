@@ -7,7 +7,7 @@ import (
 	"os"
 	"sync"
 
-	"github.com/crawler-requests/echo-server/iplookup"
+	"github.com/any-requests/echo-server/iplookup"
 )
 
 // IP-intelligence providers. Every source of IP geo/ASN/privacy data is one
@@ -95,7 +95,7 @@ func initIPProviders() {
 		LoadConfig: loadIPProvidersConfig,
 		Gate:       ipProviderGate,
 		Rank:       ipProviderRank,
-		UserAgent:  "echo-server/1.0 (+https://github.com/crawler-requests/echo-server)",
+		UserAgent:  "echo-server/1.0 (+https://github.com/any-requests/echo-server)",
 	})
 	m.RegisterDriver("ipwhois", func(iplookup.Config) (iplookup.Provider, error) {
 		return builtinGeoProvider{fn: lookupIPWhoIs}, nil

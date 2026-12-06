@@ -41,7 +41,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/crawler-requests/echo-server/safeurl"
+	"github.com/any-requests/echo-server/safeurl"
 )
 
 // Kind is how a provider produces an answer.

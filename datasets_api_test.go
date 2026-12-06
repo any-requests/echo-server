@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/crawler-requests/echo-server/datasets"
-	"github.com/crawler-requests/echo-server/ipclass"
+	"github.com/any-requests/echo-server/datasets"
+	"github.com/any-requests/echo-server/ipclass"
 )
 
 // resetDatasets rebuilds every dataset (embedded default + no custom

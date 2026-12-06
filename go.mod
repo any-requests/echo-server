@@ -1,4 +1,4 @@
-module github.com/crawler-requests/echo-server
+module github.com/any-requests/echo-server
 
 go 1.26.5
 

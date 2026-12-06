@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/crawler-requests/echo-server/ipclass"
+	"github.com/any-requests/echo-server/ipclass"
 )
 
 // geoProvider returns the effective IP-intel provider from admin config.
@@ -76,7 +76,7 @@ func httpGetJSON(rawURL string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "echo-server/1.0 (+https://github.com/crawler-requests/echo-server)")
+	req.Header.Set("User-Agent", "echo-server/1.0 (+https://github.com/any-requests/echo-server)")
 	resp, err := geoHTTP.Do(req)
 	if err != nil {
 		return nil, err
