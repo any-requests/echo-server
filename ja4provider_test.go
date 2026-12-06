@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/crawler-requests/echo-server/datasets"
+	"github.com/any-requests/echo-server/datasets"
 )
 
 // resetJa4 tears down and rebuilds the "ja4" dataset so every test starts from

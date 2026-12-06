@@ -1,6 +1,6 @@
 package main
 
-import "github.com/crawler-requests/echo-server/ipclass"
+import "github.com/any-requests/echo-server/ipclass"
 
 // classifyIP is the thin wrapper that the real handler and tests call.
 // It delegates to the pure ipclass.Classify for determinism.

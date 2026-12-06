@@ -13,7 +13,7 @@
 
 Please use GitHub's private vulnerability reporting:
 
-<https://github.com/crawler-requests/echo-server/security/advisories/new>
+<https://github.com/any-requests/echo-server/security/advisories/new>
 
 Include as much of the following as you can:
 

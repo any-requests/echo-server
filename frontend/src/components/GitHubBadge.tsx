@@ -83,7 +83,7 @@ const GitHubBadge: React.FC<Props> = ({ token }) => {
     };
   }, [token]);
 
-  const repo = state?.repo || 'crawler-requests/echo-server';
+  const repo = state?.repo || 'any-requests/echo-server';
   const url = state?.url || `https://github.com/${repo}`;
   const hasStars = !!state?.cached;
 

@@ -27,7 +27,7 @@ const (
 	githubAPITimeout = 5 * time.Second
 	// defaultGitHubRepo is what the badge links to when the operator has not
 	// set github_repo.
-	defaultGitHubRepo = "crawler-requests/echo-server"
+	defaultGitHubRepo = "any-requests/echo-server"
 )
 
 // githubStarState is the process-wide cache. A single mutex covers it: the

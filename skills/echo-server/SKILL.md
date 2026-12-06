@@ -70,7 +70,7 @@ Ports default to **23231 (plain HTTP / console)** and **23232 (HTTPS / TLS finge
 
 ```bash
 # full product
-curl -fsSL https://github.com/crawler-requests/echo-server/releases/latest/download/checksums.txt
+curl -fsSL https://github.com/any-requests/echo-server/releases/latest/download/checksums.txt
 # ...download the archive for this OS/arch, verify, extract, then:
 ECHO_SERVER_ADMIN_USERNAME=admin ECHO_SERVER_ADMIN_PASSWORD='<strong>' ./echo-server
 

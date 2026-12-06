@@ -13,8 +13,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/crawler-requests/echo-server/datasets"
-	"github.com/crawler-requests/echo-server/safeurl"
+	"github.com/any-requests/echo-server/datasets"
+	"github.com/any-requests/echo-server/safeurl"
 )
 
 // TestMain points SQLite at a throwaway database so tests never touch the

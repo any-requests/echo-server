@@ -45,11 +45,11 @@ is designed so a release is a repeatable 15-minute operation.
      `1.2.3`, `1.2`, `1` and `latest` — the leading `v` is dropped, exactly as the binary reports
      it on `/api/system`. Deploying is the smoke test:
      ```bash
-     docker pull ghcr.io/crawler-requests/echo-server:1.0.0
+     docker pull ghcr.io/any-requests/echo-server:1.0.0
      docker run -d -p 23231:23231 -e ECHO_SERVER_ADMIN_PASSWORD=x \
-       ghcr.io/crawler-requests/echo-server:1.0.0
+       ghcr.io/any-requests/echo-server:1.0.0
      curl -sf http://127.0.0.1:23231/health
-     docker image inspect ghcr.io/crawler-requests/echo-server:1.0.0 --format '{{.Architecture}}'
+     docker image inspect ghcr.io/any-requests/echo-server:1.0.0 --format '{{.Architecture}}'
      ```
      The workflow now verifies this itself, so step 5 only needs a glance at the run: after the
      push, the `image` job pulls the published manifest, starts the container, checks `/health`,

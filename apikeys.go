@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/crawler-requests/echo-server/safeurl"
+	"github.com/any-requests/echo-server/safeurl"
 )
 
 // API keys are an alternative to the single shared api_token: each key has a

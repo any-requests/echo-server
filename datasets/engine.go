@@ -48,7 +48,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/crawler-requests/echo-server/safeurl"
+	"github.com/any-requests/echo-server/safeurl"
 )
 
 // Kind is how a provider obtains its data.
