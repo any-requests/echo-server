@@ -365,16 +365,46 @@ func authThrottleRecord(peer string, failed bool) {
 }
 
 // authThrottleMiddleware guards login/setup/register with the always-on budget.
+//
+// The attempt is charged up front and the OUTCOME is recorded afterwards (the
+// status the handler wrote): only failures may spend the tighter failure
+// budget. Recording the outcome here rather than inside each handler keeps the
+// one middleware in step with every credential endpoint it wraps.
 func authThrottleMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if ok, retry := authThrottleAllow(tcpPeer(r)); !ok {
+		peer := tcpPeer(r)
+		if ok, retry := authThrottleAllow(peer); !ok {
 			secs := int(retry.Seconds()) + 1
 			w.Header().Set("Retry-After", strconv.Itoa(secs))
 			http.Error(w, "too many credential attempts; retry later", http.StatusTooManyRequests)
 			return
 		}
-		next(w, r)
+		rec := &credentialStatusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next(rec, r)
+		// 401 is the "invalid username or password" answer: that is a guess.
+		// Other refusals (setup already done, registration closed, a bad body)
+		// are configuration answers, not failed credentials, and must not burn
+		// the failure budget.
+		authThrottleRecord(peer, rec.status == http.StatusUnauthorized)
 	}
+}
+
+// credentialStatusRecorder remembers the status the wrapped handler wrote so
+// the middleware can tell a successful credential check from a failed one.
+type credentialStatusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *credentialStatusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *credentialStatusRecorder) Write(p []byte) (int, error) {
+	// The handler may write the body without an explicit WriteHeader; the
+	// implicit status is 200, which the zero-value recorder already holds.
+	return r.ResponseWriter.Write(p)
 }
 
 // defaultEchoBodyLimit bounds the echo request body when the operator left
