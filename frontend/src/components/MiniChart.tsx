@@ -14,7 +14,7 @@ interface Props {
 
 // Lightweight dependency-free area chart. The console only needs a readable
 // trend, so a single SVG keeps the bundle small and renders crisply.
-const MiniChart: React.FC<Props> = ({ data, height = 190, color = '#5b5bd6', formatLabel }) => {
+const MiniChart: React.FC<Props> = ({ data, height = 190, color = '#0f7a99', formatLabel }) => {
   const width = 720;
   const padX = 10;
   const padTop = 16;

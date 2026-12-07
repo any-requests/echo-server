@@ -1,11 +1,11 @@
 # echo-server
 
-**官网：** https://crawler-requests.github.io/echo-server/
+**官网：** https://any-requests.github.io/echo-server/
 
 [English](README.md) | **简体中文**
 
-[![CI](https://github.com/crawler-requests/echo-server/actions/workflows/ci.yml/badge.svg)](https://github.com/crawler-requests/echo-server/actions/workflows/ci.yml)
-[![Release](https://github.com/crawler-requests/echo-server/actions/workflows/release.yml/badge.svg)](https://github.com/crawler-requests/echo-server/actions/workflows/release.yml)
+[![CI](https://github.com/any-requests/echo-server/actions/workflows/ci.yml/badge.svg)](https://github.com/any-requests/echo-server/actions/workflows/ci.yml)
+[![Release](https://github.com/any-requests/echo-server/actions/workflows/release.yml/badge.svg)](https://github.com/any-requests/echo-server/actions/workflows/release.yml)
 [![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -38,7 +38,7 @@ Webhook、日志筛选视图、Prometheus 指标与 OpenAPI 文档。
 在这台机器上部署 echo-server 服务并端到端验证。
 
 步骤：
-1. 从 https://github.com/crawler-requests/echo-server/releases/latest 下载本 OS/arch 的最新 release
+1. 从 https://github.com/any-requests/echo-server/releases/latest 下载本 OS/arch 的最新 release
    （产物命名：echo-server_<version>_<os>_<arch>.tar.gz，Windows 为 .zip）。
    对照 checksums.txt 校验后解压。
 2. 启动：ECHO_SERVER_DB=./echo.db ECHO_SERVER_ADMIN_USERNAME=admin \
@@ -170,7 +170,7 @@ docker run -d --name echo-server \
   -v echo-data:/data \
   -e ECHO_SERVER_ADMIN_USERNAME=admin \
   -e ECHO_SERVER_ADMIN_PASSWORD='change-me-please' \
-  ghcr.io/crawler-requests/echo-server:latest
+  ghcr.io/any-requests/echo-server:latest
 ```
 
 镜像基于精简的 Alpine 运行时，内部是同一个自包含二进制（含 CA 根证书与 tzdata）；SQLite 数据库位于
@@ -191,7 +191,7 @@ docker run -d --name echo-server \
 docker run -d --name echo-server -p 23232:23232 -v echo-data:/data \
   -e HTTP_PORT=0 -e ECHO_SERVER_ADMIN_USERNAME=admin \
   -e ECHO_SERVER_ADMIN_PASSWORD='change-me-please' \
-  ghcr.io/crawler-requests/echo-server:latest
+  ghcr.io/any-requests/echo-server:latest
 ```
 
 同一个镜像也能以极速模式运行（`-e ECHO_SERVER_LITE=1`）：只提供 `/ip` 与 `/echo`，无数据库、无控制台、
@@ -966,4 +966,4 @@ go test ./... -short     # 跳过所有网络测试
 
 ## 许可证
 
-[MIT](LICENSE) © 2026 crawler-requests
+[MIT](LICENSE) © 2026 any-requests

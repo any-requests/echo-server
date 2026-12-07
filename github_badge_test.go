@@ -9,7 +9,7 @@ import (
 )
 
 func TestValidGitHubRepo(t *testing.T) {
-	ok := []string{"owner/name", "crawler-requests/echo-server", "a/b.c-d_e"}
+	ok := []string{"owner/name", "any-requests/echo-server", "a/b.c-d_e"}
 	for _, s := range ok {
 		if !validGitHubRepo(s) {
 			t.Errorf("validGitHubRepo(%q) = false, want true", s)
@@ -74,9 +74,9 @@ func TestGitHubStars_ServesCacheInsideWindow(t *testing.T) {
 // A failed fetch inside the window keeps the previous value and reports ok=true
 // (the value is still valid, just stale) rather than blanking the badge.
 func TestGitHubBadgeAPI_ResponseShape(t *testing.T) {
-	_ = SetConfig("github_repo", "crawler-requests/echo-server")
+	_ = SetConfig("github_repo", "any-requests/echo-server")
 	t.Cleanup(func() { _ = SetConfig("github_repo", "") })
-	setGitHubCacheForTest(t, "crawler-requests/echo-server", 128, true, time.Now(), time.Now())
+	setGitHubCacheForTest(t, "any-requests/echo-server", 128, true, time.Now(), time.Now())
 	req := httptest.NewRequest(http.MethodGet, "/api/github", nil)
 	rec := httptest.NewRecorder()
 	githubBadgeHandler(rec, req)
@@ -91,10 +91,10 @@ func TestGitHubBadgeAPI_ResponseShape(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Repo != "crawler-requests/echo-server" || doc.Stars != 128 {
+	if doc.Repo != "any-requests/echo-server" || doc.Stars != 128 {
 		t.Fatalf("badge = %+v", doc)
 	}
-	if doc.URL != "https://github.com/crawler-requests/echo-server" {
+	if doc.URL != "https://github.com/any-requests/echo-server" {
 		t.Fatalf("url = %q", doc.URL)
 	}
 
@@ -126,5 +126,60 @@ func TestGitHubStars_DifferentRepoRefetches(t *testing.T) {
 	stars, _, ok := githubStars()
 	if ok && stars == 7 {
 		t.Fatalf("served the old repo's count (%d) for new/repo", stars)
+	}
+}
+
+// The login/setup badge is served before any session exists, so it must answer
+// without authentication. It returns the configured link but never a star
+// count, and it must not touch the upstream cache (an anonymous page load must
+// not be able to spend the shared 60/hour GitHub budget).
+func TestPublicGitHubBadge_NoAuthNoStars(t *testing.T) {
+	_ = SetConfig("github_repo", "any-requests/echo-server")
+	t.Cleanup(func() { _ = SetConfig("github_repo", "") })
+
+	// Poison the cache and mark an attempt as just-made; the public handler
+	// must not consult or move it.
+	fresh := time.Now()
+	setGitHubCacheForTest(t, "any-requests/echo-server", 999, true, fresh, fresh)
+	before := githubStarState.attemptAt
+
+	req := httptest.NewRequest(http.MethodGet, "/api/public/github", nil)
+	rec := httptest.NewRecorder()
+	githubPublicBadgeHandler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 without auth", rec.Code)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc["repo"] != "any-requests/echo-server" {
+		t.Fatalf("repo = %v", doc["repo"])
+	}
+	if doc["url"] != "https://github.com/any-requests/echo-server" {
+		t.Fatalf("url = %v", doc["url"])
+	}
+	if _, hasStars := doc["stars"]; hasStars {
+		t.Fatal("public badge must not expose a star count")
+	}
+	if !githubStarState.attemptAt.Equal(before) {
+		t.Fatal("public badge triggered an upstream fetch attempt")
+	}
+}
+
+// An invalid configured repo falls back to the built-in one instead of
+// rendering a broken link on the login page.
+func TestPublicGitHubBadge_FallsBackOnInvalidRepo(t *testing.T) {
+	_ = SetConfig("github_repo", "../etc/passwd")
+	t.Cleanup(func() { _ = SetConfig("github_repo", "") })
+	req := httptest.NewRequest(http.MethodGet, "/api/public/github", nil)
+	rec := httptest.NewRecorder()
+	githubPublicBadgeHandler(rec, req)
+	var doc map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc["repo"] != defaultGitHubRepo {
+		t.Fatalf("repo = %v, want fallback %q", doc["repo"], defaultGitHubRepo)
 	}
 }

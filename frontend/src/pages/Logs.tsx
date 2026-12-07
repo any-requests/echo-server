@@ -53,7 +53,7 @@ const CONN_COLOR: Record<string, string> = {
 };
 
 const METHOD_COLOR: Record<string, string> = {
-  GET: 'blue', POST: 'green', PUT: 'gold', DELETE: 'red', PATCH: 'purple', HEAD: 'default', OPTIONS: 'default',
+  GET: 'blue', POST: 'green', PUT: 'gold', DELETE: 'red', PATCH: 'cyan', HEAD: 'default', OPTIONS: 'default',
 };
 
 interface Filters {
@@ -72,7 +72,7 @@ const EMPTY: Filters = { q: '', method: '', country: '', type: '', days: 0, fami
 const FAMILY_META: Record<string, { color: string; label: string }> = {
   browser: { color: 'blue', label: '浏览器' },
   cli: { color: 'cyan', label: '命令行' },
-  library: { color: 'purple', label: '库' },
+  library: { color: 'lime', label: '库' },
   runtime: { color: 'geekblue', label: '运行时' },
   tool: { color: 'gold', label: '工具' },
   bot: { color: 'default', label: '爬虫' },
@@ -207,6 +207,28 @@ const Logs: React.FC = () => {
     }
   };
 
+  // Purging lives with the log actions, not inside the replay dialog: the
+  // destructive control was previously only reachable by first opening
+  // "重放合成请求", which is a different task entirely.
+  const purgeAll = () => {
+    Modal.confirm({
+      title: '清空全部查询日志？',
+      content: '该操作不可撤销；审计日志与账号数据不受影响。',
+      okText: '确认清空',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          const res = await postJSON<{ deleted: number }>('/api/system/purge-logs', token, { all: true });
+          message.success(`已删除 ${res.deleted} 条`);
+          await load();
+        } catch (err) {
+          fail(err);
+        }
+      },
+    });
+  };
+
   const doReplay = async () => {
     if (!replay) return;
     try {
@@ -228,6 +250,9 @@ const Logs: React.FC = () => {
             <Button icon={<CloudDownloadOutlined />} onClick={() => exportFile('csv')}>CSV</Button>
             <Button icon={<CloudDownloadOutlined />} onClick={() => exportFile('json')}>JSON</Button>
             <Button icon={<ReloadOutlined />} onClick={() => load()} loading={loading}>刷新</Button>
+            {canEdit && (
+              <Button danger icon={<DeleteOutlined />} onClick={purgeAll}>清空日志</Button>
+            )}
           </Space>
         }
       />
@@ -480,7 +505,7 @@ const Logs: React.FC = () => {
                     return (
                       <Tooltip key={i} title={`${h.hour} · ${h.count} 次`}>
                         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', height: '100%' }}>
-                          <div style={{ height: `${Math.max(pct, 2)}%`, background: 'linear-gradient(180deg,#818cf8,#5b5bd6)', borderRadius: 3 }} />
+                          <div style={{ height: `${Math.max(pct, 2)}%`, background: 'linear-gradient(180deg,#33a0bf,#0f7a99)', borderRadius: 3 }} />
                         </div>
                       </Tooltip>
                     );
@@ -601,17 +626,6 @@ const Logs: React.FC = () => {
             </Space>
             <Input.TextArea rows={3} placeholder="请求体（可选）" value={replay.body} onChange={e => setReplay({ ...replay, body: e.target.value })} className="mono" />
             <pre className="code-block" style={{ maxHeight: 320 }}>{replayResult || '执行后会显示真实 echoHandler 的响应'}</pre>
-            <Popconfirm title="清空全部匹配日志？" description="请先在筛选栏确认范围。" okText="清空" cancelText="取消" onConfirm={async () => {
-              try {
-                const res = await postJSON<{ deleted: number }>('/api/system/purge-logs', token, { all: true });
-                message.success(`已删除 ${res.deleted} 条`);
-                await load();
-              } catch (err) {
-                fail(err);
-              }
-            }}>
-              <Button danger size="small" icon={<DeleteOutlined />}>清空全部查询日志</Button>
-            </Popconfirm>
           </Space>
         )}
       </Modal>

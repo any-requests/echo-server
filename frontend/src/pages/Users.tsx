@@ -325,7 +325,7 @@ const Users: React.FC = () => {
                   dataIndex: 'username',
                   render: (v: string, r: User) => (
                     <Space size={10}>
-                      <Avatar size={32} style={{ background: r.role === 'admin' ? 'linear-gradient(135deg,#f59e0b,#ef4444)' : 'linear-gradient(135deg,#6366f1,#22d3ee)', fontWeight: 700 }}>
+                      <Avatar size={32} style={{ background: r.role === 'admin' ? 'linear-gradient(135deg,#f59e0b,#ef4444)' : 'linear-gradient(135deg,#0e8bb5,#22d3ee)', fontWeight: 700 }}>
                         {v.slice(0, 1).toUpperCase()}
                       </Avatar>
                       <div>

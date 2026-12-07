@@ -176,7 +176,7 @@ const HashTool: React.FC = () => {
       )}
       {hmac && (
         <div style={{ marginTop: 10 }}>
-          <Tag color="purple">HMAC-SHA256</Tag>
+          <Tag color="cyan">HMAC-SHA256</Tag>
           <pre className="code-block" style={{ whiteSpace: 'break-all' }}>{hmac}</pre>
         </div>
       )}

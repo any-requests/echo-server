@@ -54,7 +54,7 @@ const KIND_COLOR: Record<string, string> = {
   embedded: 'default',
   file: 'blue',
   remote: 'geekblue',
-  command: 'purple',
+  command: 'cyan',
 };
 
 const DATASET_FIELDS: Record<string, { field: string; desc: string }[]> = {
@@ -502,14 +502,14 @@ const Datasets: React.FC = () => {
               <Card
                 hoverable
                 onClick={() => setActive(d.name)}
-                style={active === d.name ? { borderColor: '#6366f1', boxShadow: '0 0 0 2px rgba(99,102,241,.12)' } : undefined}
+                style={active === d.name ? { borderColor: '#0e8bb5', boxShadow: '0 0 0 2px rgba(15,122,153,.14)' } : undefined}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <div>
                     <div style={{ fontWeight: 700, fontSize: 15 }}>{d.name}</div>
                     <Text type="secondary" style={{ fontSize: 12 }}>{list.length} 个 Provider · {entries.toLocaleString()} 条</Text>
                   </div>
-                  <Tag color={active === d.name ? 'purple' : 'default'}>{active === d.name ? '当前' : '切换'}</Tag>
+                  <Tag color={active === d.name ? 'cyan' : 'default'}>{active === d.name ? '当前' : '切换'}</Tag>
                 </div>
                 <Progress
                   percent={pct}

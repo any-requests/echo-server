@@ -7,7 +7,7 @@ The single Go binary embeds a React + Ant Design admin frontend, uses SQLite for
 
 ## Goals
 - Single distributable binary (no external dependencies at runtime)
-- Complete request/TLS/IP fingerprinting for crawler-requests organization
+- Complete request/TLS/IP fingerprinting for any-requests organization
 - City-level IP geolocation (country-level accuracy ~97%, city-level best-effort) with residential-proxy vs datacenter distinction
 - Per-request control of response format and returned fields (bandwidth/perf savings)
 - Admin UI for configuration and history inspection without restarting the service
@@ -276,7 +276,7 @@ Two independent knobs, resolved as **query parameter > request header > admin de
 | `show_ja4h` | true | include the `ja4h` HTTP-layer fingerprint |
 | `redact_sensitive_headers` | true | mask `Authorization`/`Cookie`/`X-Api-Key`/… values in the echoed headers (`Bearer ***` keeps the scheme); only disable while debugging tokens |
 | `enable_http2` | true | advertise h2 in ALPN and capture the HTTP/2 fingerprint; `false` pins HTTP/1.1-only |
-| `github_repo` | `crawler-requests/echo-server` | repo the console header badge links to; star count cached 30 min |
+| `github_repo` | `any-requests/echo-server` | repo the console header badge links to; star count cached 30 min |
 | `access_log` | false | per-request `log.Printf` access line (stdout). Off by default: it serialises on stderr and dominates the profile above ~10k rps; the query log already records the same fields |
 | `require_token` | false | echo endpoint requires JWT or API token |
 | `allow_registration` | false | expose public self-registration; new accounts are always viewers |

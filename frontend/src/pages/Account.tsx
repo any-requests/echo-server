@@ -162,7 +162,7 @@ const Account: React.FC = () => {
                 style={{
                   background: isAdmin
                     ? 'linear-gradient(135deg,#f59e0b,#ef4444)'
-                    : 'linear-gradient(135deg,#6366f1,#22d3ee)',
+                    : 'linear-gradient(135deg,#0e8bb5,#22d3ee)',
                   fontWeight: 700,
                   fontSize: 26,
                 }}
@@ -218,7 +218,7 @@ const Account: React.FC = () => {
         </Col>
 
         <Col xs={24} lg={14}>
-          <Card title={<Space size={8}><KeyOutlined style={{ color: '#6366f1' }} /> 修改密码</Space>}>
+          <Card title={<Space size={8}><KeyOutlined style={{ color: '#0e8bb5' }} /> 修改密码</Space>}>
             <Alert
               type="info"
               showIcon
@@ -305,7 +305,7 @@ const Account: React.FC = () => {
           locale={{ emptyText: '还没有与该账号关联的审计记录' }}
           columns={[
             { title: '时间', dataIndex: 'ts', width: 180, render: (v: string) => <Text type="secondary">{fmtTime(v)}</Text> },
-            { title: '动作', dataIndex: 'action', width: 180, render: (v: string) => <Tag color={v.startsWith('security') ? 'red' : v.startsWith('user') ? 'purple' : 'blue'}>{v}</Tag> },
+            { title: '动作', dataIndex: 'action', width: 180, render: (v: string) => <Tag color={v.startsWith('security') ? 'red' : v.startsWith('user') ? 'cyan' : 'blue'}>{v}</Tag> },
             { title: '对象', dataIndex: 'target', width: 220, render: (v: string) => <span className="mono">{v || '—'}</span> },
             { title: '详情', dataIndex: 'detail', ellipsis: true },
             { title: '来源 IP', dataIndex: 'ip', width: 160, render: (v: string) => <span className="mono">{v || '—'}</span> },

@@ -39,12 +39,17 @@ const writeCache = (state: BadgeState) => {
 const formatStars = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(n));
 
 interface Props {
-  token: string;
+  // Optional: the login and first-run screens render the badge before a session
+  // exists. Without a token the badge links via the public endpoint and shows
+  // no star count.
+  token?: string;
 }
 
-// GitHub repo badge for the console header: a star button that links to the
-// repository, so anyone who deploys this instance can find the project. The
-// star count is decorative — on a failed fetch the last known value stays.
+// GitHub repo badge, shown on every page. Logged in, it is a star counter
+// fetched from /api/github (cached 30 min). Before login there is no session,
+// so it falls back to /api/public/github, which returns just the link and never
+// spends the shared GitHub API budget. Either way the repo URL always renders,
+// so the badge is present even if both fetches fail.
 const GitHubBadge: React.FC<Props> = ({ token }) => {
   const [state, setState] = useState<BadgeState | null>(() => {
     const hit = readCache();
@@ -52,13 +57,18 @@ const GitHubBadge: React.FC<Props> = ({ token }) => {
   });
 
   useEffect(() => {
-    const cached = readCache();
-    if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
-      setState(cached.state);
-      return;
-    }
     let cancelled = false;
-    fetch('/api/github', { headers: { Authorization: 'Bearer ' + token } })
+    const endpoint = token ? '/api/github' : '/api/public/github';
+    const headers: Record<string, string> = token ? { Authorization: 'Bearer ' + token } : {};
+
+    if (token) {
+      const cached = readCache();
+      if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
+        setState(cached.state);
+        return;
+      }
+    }
+    fetch(endpoint, { headers })
       .then(res => (res.ok ? res.json() : null))
       .then((data: BadgeState | null) => {
         if (cancelled || !data?.repo) return;
@@ -73,7 +83,7 @@ const GitHubBadge: React.FC<Props> = ({ token }) => {
     };
   }, [token]);
 
-  const repo = state?.repo || 'crawler-requests/echo-server';
+  const repo = state?.repo || 'any-requests/echo-server';
   const url = state?.url || `https://github.com/${repo}`;
   const hasStars = !!state?.cached;
 

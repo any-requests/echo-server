@@ -290,7 +290,7 @@ const Dashboard: React.FC = () => {
                     dataIndex: 'path',
                     render: (_: string, r) => (
                       <Space size={8}>
-                        <Tag color={r.method === 'GET' ? 'blue' : 'purple'}>{r.method}</Tag>
+                        <Tag color={r.method === 'GET' ? 'blue' : 'cyan'}>{r.method}</Tag>
                         <span className="mono">{r.path}</span>
                       </Space>
                     ),
@@ -352,7 +352,7 @@ const Dashboard: React.FC = () => {
                         {p.calls} 次调用 · 成功率 {p.calls ? Math.round((p.successes / p.calls) * 100) : 0}%
                       </div>
                     </div>
-                    {p.gated ? <Tag color="purple">已拦截</Tag> : statusTag(p.status, p.enabled)}
+                    {p.gated ? <Tag color="cyan">已拦截</Tag> : statusTag(p.status, p.enabled)}
                   </div>
                 ))
               )}

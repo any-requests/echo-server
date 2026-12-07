@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/crawler-requests/echo-server/iplookup"
+	"github.com/any-requests/echo-server/iplookup"
 )
 
 // withIPChain gives a test a fresh provider chain and restores every global it

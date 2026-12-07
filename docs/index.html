@@ -9,7 +9,7 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="echo-server — TLS / HTTP2 指纹回显服务">
 <meta property="og:description" content="回显完整 TLS ClientHello 与 HTTP/2 指纹，识别客户端与 UA 伪造，并给出 IP 地理/ASN/连接类型。单文件部署。">
-<meta property="og:url" content="https://crawler-requests.github.io/echo-server/">
+<meta property="og:url" content="https://any-requests.github.io/echo-server/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23d97757'/%3E%3Cpath d='M9 11h14M9 16h14M9 21h9' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
@@ -373,8 +373,8 @@ footer{border-top:1px solid var(--line);padding:40px 0 56px;background:var(--bg-
       <a href="#quickstart">快速开始</a>
       <a href="#faq">常见问题</a>
     </div>
-    <a class="btn primary" href="https://github.com/crawler-requests/echo-server/releases/latest">下载 Release</a>
-    <a class="gh-star" href="https://github.com/crawler-requests/echo-server" target="_blank" rel="noopener" title="GitHub 仓库 · Star 数实时获取，前端缓存 30 分钟" aria-label="在 GitHub 上加星">
+    <a class="btn primary" href="https://github.com/any-requests/echo-server/releases/latest">下载 Release</a>
+    <a class="gh-star" href="https://github.com/any-requests/echo-server" target="_blank" rel="noopener" title="GitHub 仓库 · Star 数实时获取，前端缓存 30 分钟" aria-label="在 GitHub 上加星">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.64 0-.64.23-1.16.6-1.57-.06-.15-.26-.74.06-1.54 0 0 .6-.19 1.97.74.57-.16 1.18-.24 1.79-.24.61 0 1.22.08 1.79.24 1.37-.93 1.97-.74 1.97-.74.32.8.12 1.39.06 1.54.37.41.6.93.6 1.57 0 2.76-1.87 3.44-3.65 3.64.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
       <svg class="star-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25l2.36 4.78 5.28.77-3.82 3.72.9 5.26L8 12.27l-4.72 2.48.9-5.26L.36 5.8l5.28-.77L8 .25z"/></svg>
       <span class="gh-count" id="gh-star-count" data-state="loading" aria-live="polite">…</span>
@@ -401,9 +401,9 @@ footer{border-top:1px solid var(--line);padding:40px 0 56px;background:var(--bg-
       </p>
       <div class="cta">
         <a class="btn primary" href="#quickstart">三步跑起来 →</a>
-        <a class="btn" href="https://github.com/crawler-requests/echo-server/releases/latest">下载 Release</a>
-        <a class="btn" href="https://github.com/crawler-requests/echo-server">查看源码</a>
-        <a class="btn" href="https://github.com/crawler-requests/echo-server/blob/main/README.zh-CN.md">中文文档</a>
+        <a class="btn" href="https://github.com/any-requests/echo-server/releases/latest">下载 Release</a>
+        <a class="btn" href="https://github.com/any-requests/echo-server">查看源码</a>
+        <a class="btn" href="https://github.com/any-requests/echo-server/blob/main/README.zh-CN.md">中文文档</a>
       </div>
       <div class="stats">
         <div class="stat"><b>10 万</b><span>并发连接实测（lite，零失败）</span></div>
@@ -687,7 +687,7 @@ docker run -d --name echo-server \
   -e ECHO_SERVER_ADMIN_USERNAME=admin \
   -e ECHO_SERVER_ADMIN_PASSWORD=<span class="s">'换成你的密码'</span> \
   --restart unless-stopped \
-  ghcr.io/crawler-requests/echo-server:latest</pre>
+  ghcr.io/any-requests/echo-server:latest</pre>
       </div>
       <div class="codecard">
         <div class="bar"><i></i><i></i><i></i><span class="fname">verify</span></div>
@@ -715,20 +715,20 @@ http://127.0.0.1:23231/ui/</pre>
 docker run -d --name echo-server -p 23232:23232 \
   -v echo-data:/data -e HTTP_PORT=0 \
   -e ECHO_SERVER_ADMIN_PASSWORD=<span class="s">'换成你的密码'</span> \
-  ghcr.io/crawler-requests/echo-server:latest
+  ghcr.io/any-requests/echo-server:latest
 
 <span class="c"># Lite：无数据库、无控制台</span>
 <span class="c"># 只服务 /ip /echo /health /metrics</span>
 docker run -d --name echo-lite -p 23232:23232 \
   -e ECHO_SERVER_LITE=1 \
-  ghcr.io/crawler-requests/echo-server:latest</pre>
+  ghcr.io/any-requests/echo-server:latest</pre>
       </div>
       <div class="codecard" style="grid-column:1/-1">
         <div class="bar"><i></i><i></i><i></i><span class="fname">docker compose</span></div>
 <pre><span class="c"># compose.yaml</span>
 services:
   echo-server:
-    image: ghcr.io/crawler-requests/echo-server:latest
+    image: ghcr.io/any-requests/echo-server:latest
     ports: [<span class="s">"23231:23231"</span>, <span class="s">"23232:23232"</span>]
     volumes: [<span class="s">"echo-data:/data"</span>]
     environment:
@@ -758,7 +758,7 @@ docker compose pull &amp;&amp; docker compose up -d</pre>
       <div class="codecard">
         <div class="bar"><i></i><i></i><i></i><span class="fname">binary</span></div>
 <pre><span class="c"># 1. 下载并校验（以 Linux amd64、&lt;ver&gt;=1.0.4 为例）</span>
-BASE=https://github.com/crawler-requests/echo-server
+BASE=https://github.com/any-requests/echo-server
 D=$BASE/releases/latest/download
 curl -LO $D/checksums.txt
 curl -LO $D/echo-server_&lt;ver&gt;_linux_amd64.tar.gz
@@ -788,9 +788,9 @@ ECHO_SERVER_LITE=1 PORT=23232 HTTP_PORT=23231 ./echo-server</pre>
     </div>
 
     <p class="qs-foot">
-      完整参数见 <a href="https://github.com/crawler-requests/echo-server/blob/main/README.zh-CN.md">中文文档</a> 与
-      <a href="https://github.com/crawler-requests/echo-server/blob/main/README.md">English README</a>；
-      镜像 tag 与架构见 <a href="https://github.com/crawler-requests/echo-server/pkgs/container/echo-server">GHCR 包页面</a>。
+      完整参数见 <a href="https://github.com/any-requests/echo-server/blob/main/README.zh-CN.md">中文文档</a> 与
+      <a href="https://github.com/any-requests/echo-server/blob/main/README.md">English README</a>；
+      镜像 tag 与架构见 <a href="https://github.com/any-requests/echo-server/pkgs/container/echo-server">GHCR 包页面</a>。
     </p>
   </div>
 </section>
@@ -830,14 +830,14 @@ ECHO_SERVER_LITE=1 PORT=23232 HTTP_PORT=23231 ./echo-server</pre>
         <svg viewBox="0 0 32 32" aria-hidden="true" style="width:22px;height:22px"><rect width="32" height="32" rx="8" fill="#d97757"/><path d="M9 11h14M9 16h14M9 21h9" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
         echo-server
       </div>
-      <div>自托管 · 单文件 · MIT License · © crawler-requests</div>
+      <div>自托管 · 单文件 · MIT License · © any-requests</div>
     </div>
     <div class="foot-links">
-      <a href="https://github.com/crawler-requests/echo-server">GitHub</a>
-      <a href="https://github.com/crawler-requests/echo-server/releases">Releases</a>
-      <a href="https://github.com/crawler-requests/echo-server/blob/main/README.zh-CN.md">文档</a>
-      <a href="https://github.com/crawler-requests/echo-server/blob/main/SECURITY.md">安全策略</a>
-      <a href="https://github.com/crawler-requests/echo-server/issues">反馈</a>
+      <a href="https://github.com/any-requests/echo-server">GitHub</a>
+      <a href="https://github.com/any-requests/echo-server/releases">Releases</a>
+      <a href="https://github.com/any-requests/echo-server/blob/main/README.zh-CN.md">文档</a>
+      <a href="https://github.com/any-requests/echo-server/blob/main/SECURITY.md">安全策略</a>
+      <a href="https://github.com/any-requests/echo-server/issues">反馈</a>
     </div>
   </div>
 </footer>
@@ -1067,7 +1067,7 @@ if (heroOut) {
 
 /* 6) GitHub Star 数：右上角徽标 ------------------------------------------ */
 (function(){
-  const REPO = "crawler-requests/echo-server";
+  const REPO = "any-requests/echo-server";
   const API = "https://api.github.com/repos/" + REPO;
   const KEY = "echo-server:gh-stars";
   const TTL = 30 * 60 * 1000; // 30 分钟：窗口内不重复请求

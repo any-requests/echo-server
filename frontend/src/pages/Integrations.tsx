@@ -177,6 +177,21 @@ const Integrations: React.FC = () => {
     }
   };
 
+  // Open a possibly-gated endpoint (metrics / OpenAPI) in a new tab. A plain
+  // href cannot send Authorization, so with metrics_public=false the link
+  // 401'd; fetch with the token and hand the browser a blob URL instead.
+  const openAuthenticated = async (path: string) => {
+    try {
+      const res = await fetch(path, { headers: { Authorization: 'Bearer ' + token } });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      const text = await res.text();
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      fail(err);
+    }
+  };
+
   const download = async (path: string, name: string) => {
     try {
       await downloadFile(path, token, name);
@@ -300,8 +315,8 @@ const Integrations: React.FC = () => {
                 <Button block icon={<CloudDownloadOutlined />} disabled={!canEdit} onClick={() => download('/api/export/config.json', 'echo-config.json')}>
                   导出可迁移配置
                 </Button>
-                <Button block icon={<ApiOutlined />} href="/api/openapi.json" target="_blank">查看 OpenAPI JSON</Button>
-                <Button block icon={<ThunderboltOutlined />} href="/metrics" target="_blank">打开 Prometheus 指标</Button>
+                <Button block icon={<ApiOutlined />} onClick={() => openAuthenticated('/api/openapi.json')}>查看 OpenAPI JSON</Button>
+                <Button block icon={<ThunderboltOutlined />} onClick={() => openAuthenticated('/metrics')}>打开 Prometheus 指标</Button>
               </Space>
               <Descriptions column={1} size="small" style={{ marginTop: 16 }}>
                 <Descriptions.Item label="事件投递">异步，不阻塞请求</Descriptions.Item>

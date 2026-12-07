@@ -292,7 +292,7 @@ const AppLayout: React.FC<Props> = ({ token, me, onLogout }) => {
               <div className="user-chip">
                 <Avatar
                   size={32}
-                  style={{ background: 'linear-gradient(135deg,#6366f1,#22d3ee)', fontWeight: 700 }}
+                  style={{ background: 'linear-gradient(135deg,#0e8bb5,#22d3ee)', fontWeight: 700 }}
                 >
                   {me.username.slice(0, 1).toUpperCase()}
                 </Avatar>

@@ -1,11 +1,11 @@
 # echo-server
 
-**Website:** https://crawler-requests.github.io/echo-server/
+**Website:** https://any-requests.github.io/echo-server/
 
 **English** | [简体中文](README.zh-CN.md)
 
-[![CI](https://github.com/crawler-requests/echo-server/actions/workflows/ci.yml/badge.svg)](https://github.com/crawler-requests/echo-server/actions/workflows/ci.yml)
-[![Release](https://github.com/crawler-requests/echo-server/actions/workflows/release.yml/badge.svg)](https://github.com/crawler-requests/echo-server/actions/workflows/release.yml)
+[![CI](https://github.com/any-requests/echo-server/actions/workflows/ci.yml/badge.svg)](https://github.com/any-requests/echo-server/actions/workflows/ci.yml)
+[![Release](https://github.com/any-requests/echo-server/actions/workflows/release.yml/badge.svg)](https://github.com/any-requests/echo-server/actions/workflows/release.yml)
 [![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -36,7 +36,7 @@ Set up the echo-server service on this machine and verify it end to end.
 
 Steps:
 1. Fetch the latest release for this OS/arch from
-   https://github.com/crawler-requests/echo-server/releases/latest
+   https://github.com/any-requests/echo-server/releases/latest
    (artifact pattern: echo-server_<version>_<os>_<arch>.tar.gz; .zip on Windows).
    Verify it against checksums.txt, then extract.
 2. Start it:  ECHO_SERVER_DB=./echo.db ECHO_SERVER_ADMIN_USERNAME=admin \
@@ -176,7 +176,7 @@ docker run -d --name echo-server \
   -v echo-data:/data \
   -e ECHO_SERVER_ADMIN_USERNAME=admin \
   -e ECHO_SERVER_ADMIN_PASSWORD='change-me-please' \
-  ghcr.io/crawler-requests/echo-server:latest
+  ghcr.io/any-requests/echo-server:latest
 ```
 
 The image is a small Alpine runtime with the same self-contained binary (CA roots and tzdata
@@ -201,7 +201,7 @@ To run HTTPS-only (bind `23232` only; the console then shares the HTTPS listener
 docker run -d --name echo-server -p 23232:23232 -v echo-data:/data \
   -e HTTP_PORT=0 -e ECHO_SERVER_ADMIN_USERNAME=admin \
   -e ECHO_SERVER_ADMIN_PASSWORD='change-me-please' \
-  ghcr.io/crawler-requests/echo-server:latest
+  ghcr.io/any-requests/echo-server:latest
 ```
 
 The same image also runs in lite mode (`-e ECHO_SERVER_LITE=1`): `/ip` and `/echo` only, no
@@ -1021,4 +1021,4 @@ commit conventions. Security issues must go through the private advisory link in
 
 ## License
 
-[MIT](LICENSE) © 2026 crawler-requests
+[MIT](LICENSE) © 2026 any-requests

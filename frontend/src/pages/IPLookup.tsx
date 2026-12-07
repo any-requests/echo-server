@@ -234,7 +234,7 @@ const IPLookup: React.FC = () => {
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={10}>
           <Card
-            title={<span><EnvironmentOutlined style={{ color: '#6366f1', marginRight: 8 }} />输入 IP</span>}
+            title={<span><EnvironmentOutlined style={{ color: '#0e8bb5', marginRight: 8 }} />输入 IP</span>}
             extra={<Button size="small" type="link" onClick={() => setInput(SAMPLE)}>填入示例</Button>}
           >
             <Input.TextArea
@@ -343,7 +343,7 @@ const IPLookup: React.FC = () => {
             </Card>
           ) : active ? (
             <Card
-              title={<span><GlobalOutlined style={{ color: '#6366f1', marginRight: 8 }} />{active.ip}</span>}
+              title={<span><GlobalOutlined style={{ color: '#0e8bb5', marginRight: 8 }} />{active.ip}</span>}
               extra={
                 <Space>
                   {result?.cached && <Tag color="cyan">缓存命中</Tag>}
@@ -461,7 +461,7 @@ const IPLookup: React.FC = () => {
 
           {historyOpen && (
             <Card
-              title={<span><HistoryOutlined style={{ color: '#6366f1', marginRight: 8 }} />该 IP 的回显请求历史</span>}
+              title={<span><HistoryOutlined style={{ color: '#0e8bb5', marginRight: 8 }} />该 IP 的回显请求历史</span>}
               style={{ marginTop: 16 }}
               extra={<Text type="secondary" style={{ fontSize: 12 }}>来自查询日志，最多 50 条</Text>}
               styles={{ body: { padding: 0 } }}

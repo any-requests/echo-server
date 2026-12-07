@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/crawler-requests/echo-server/safeurl"
+	"github.com/any-requests/echo-server/safeurl"
 )
 
 // A webhook destination is operator-supplied and fetched by the server, which

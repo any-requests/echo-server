@@ -193,7 +193,7 @@ const IPIntel: React.FC = () => {
             <Card title="在线查询">
               <div className="setting-tile" style={{ marginBottom: 18 }}>
                 <div>
-                  <div className="s-title"><GlobalOutlined style={{ color: '#6366f1', marginRight: 8 }} />启用在线 IP 情报</div>
+                  <div className="s-title"><GlobalOutlined style={{ color: '#0e8bb5', marginRight: 8 }} />启用在线 IP 情报</div>
                   <div className="s-desc">关闭后只使用本地 CIDR 表，任何回显请求都不会触发外部查询。</div>
                 </div>
                 <Switch
@@ -279,7 +279,7 @@ const IPIntel: React.FC = () => {
                   {
                     title: '状态', dataIndex: 'status', width: 92,
                     render: (v: string, r) => (
-                      <Tag color={!r.enabled ? 'default' : r.gated ? 'purple' : v === 'ok' ? 'success' : v === 'error' ? 'error' : 'warning'}>
+                      <Tag color={!r.enabled ? 'default' : r.gated ? 'cyan' : v === 'ok' ? 'success' : v === 'error' ? 'error' : 'warning'}>
                         {!r.enabled ? '停用' : r.gated ? '已拦截' : v || '待命'}
                       </Tag>
                     ),
@@ -334,7 +334,7 @@ const IPIntel: React.FC = () => {
               </div>
             </Card>
 
-            <Card title="链路测试" style={{ marginTop: 16 }} extra={<ExperimentOutlined style={{ color: '#6366f1' }} />}>
+            <Card title="链路测试" style={{ marginTop: 16 }} extra={<ExperimentOutlined style={{ color: '#0e8bb5' }} />}>
               <Paragraph type="secondary" style={{ fontSize: 12 }}>
                 绕过结果缓存，立即用当前链路查询一个 IP。写操作需要管理员权限。
               </Paragraph>

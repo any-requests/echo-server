@@ -96,7 +96,7 @@ lite: ## Build the lite binary (no database; /ip and /echo only at runtime)
 	@echo "run it with: ECHO_SERVER_LITE=1 ./$(BINARY)-lite"
 
 ghcr-prune: ## Dry-run the GHCR retention window (GHCR_KEEP=3, GH_TOKEN=...); add APPLY=1 to delete
-	go run ./tools/ghcr-prune -owner $(or $(GHCR_OWNER),crawler-requests) -package $(BINARY) \
+	go run ./tools/ghcr-prune -owner $(or $(GHCR_OWNER),any-requests) -package $(BINARY) \
 		-keep $(or $(GHCR_KEEP),3) $(if $(APPLY),-apply)
 
 loadtest: ## High-concurrency load test against a running lite server (CONNS=100000)

@@ -312,7 +312,7 @@ const EchoSettings: React.FC = () => {
                   <div>
                     <div className="s-title">
                       <Space size={8}>
-                        <span style={{ color: '#6366f1' }}>{t.icon}</span>
+                        <span style={{ color: '#0e8bb5' }}>{t.icon}</span>
                         {t.title}
                       </Space>
                     </div>
@@ -341,7 +341,7 @@ const EchoSettings: React.FC = () => {
                 columns={[
                   {
                     title: '字段组', dataIndex: 'title',
-                    render: (v: string, r) => <Space size={8}><span style={{ color: '#6366f1' }}>{r.icon}</span><span style={{ fontWeight: 600 }}>{v}</span></Space>,
+                    render: (v: string, r) => <Space size={8}><span style={{ color: '#0e8bb5' }}>{r.icon}</span><span style={{ fontWeight: 600 }}>{v}</span></Space>,
                   },
                   { title: '配置键', dataIndex: 'key', width: 130, render: (v: string) => <Text code>{v}</Text> },
                   { title: '响应路径', dataIndex: 'path', width: 230, render: (v: string) => <span className="mono muted">{v}</span> },
@@ -429,7 +429,7 @@ tls.ja3_hash=b32309a2…`}</pre>
               <Col xs={24} md={8} key={p.name}>
                 <div className="setting-tile" style={{ display: 'block' }}>
                   <div>
-                    <div className="s-title"><ThunderboltOutlined style={{ color: '#6366f1', marginRight: 6 }} />{p.name}</div>
+                    <div className="s-title"><ThunderboltOutlined style={{ color: '#0e8bb5', marginRight: 6 }} />{p.name}</div>
                     <div className="s-desc">{p.desc}</div>
                     <pre className="code-block" style={{ margin: '10px 0 0', whiteSpace: 'pre-wrap' }}>{p.cmd}</pre>
                     <Button size="small" icon={<CopyOutlined />} style={{ marginTop: 8 }} onClick={() => copy(`${window.location.origin}${p.cmd}`)}>
