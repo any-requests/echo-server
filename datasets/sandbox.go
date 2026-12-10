@@ -22,6 +22,10 @@ import (
 // explicitly by the operator (ECHO_SERVER_DATA_DIR) for deployments that mount
 // their tables elsewhere. An absolute path outside the root is refused, as is
 // any path whose cleaned form escapes it through "..".
+//
+// Symlinks are resolved for the WHOLE path, not only the last component: an
+// intermediate directory (`root/evil -> /tmp` with a regular file beneath a
+// link) used to pass the Lstat check that only looked at the final segment.
 var allowedRoot atomic.Pointer[string]
 
 // SetFileRoot installs the directory file providers may read from. An empty
@@ -36,6 +40,13 @@ func SetFileRoot(root string) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		abs = root
+	}
+	// The root itself may be reached through a symlink (a bind-mounted volume,
+	// /tmp on some distros). Resolve it once so comparisons below are made
+	// between two real paths; a root that does not exist yet keeps its literal
+	// form.
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
 	}
 	allowedRoot.Store(&abs)
 	allowedRootValue = abs
@@ -75,21 +86,58 @@ func checkFileUnder(p, root string) (string, error) {
 	}
 	clean := filepath.Clean(abs)
 
+	// Compare against the root's real form as well as its literal form: a
+	// caller may hand in a root that is itself a symlink.
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+
 	// A path is allowed only when it is the root itself or lies beneath it.
-	if clean != root && !strings.HasPrefix(clean, root+string(os.PathSeparator)) {
+	if !underRoot(clean, root) {
 		return "", fmt.Errorf("path %q is outside the data directory (%s)", p, root)
 	}
-	// Refuse symlinks that resolve outside the root: the string check above
-	// sees the link path, not its target.
-	if fi, err := os.Lstat(clean); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		real, err := filepath.EvalSymlinks(clean)
-		if err != nil {
-			return "", fmt.Errorf("bad symlink %q: %w", p, err)
+
+	// Resolve every symlink along the path, including intermediate
+	// directories. A missing final component (a file a provider is about to
+	// create or that is not there yet) is reported as such: the caller
+	// distinguishes "not found" from "escape" through os.IsNotExist.
+	real, err := filepath.EvalSymlinks(clean)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return "", fmt.Errorf("bad path %q: %w", p, err)
 		}
-		if real != root && !strings.HasPrefix(real, root+string(os.PathSeparator)) {
-			return "", fmt.Errorf("path %q resolves outside the data directory", p)
+		// Walk the existing prefix so an intermediate link cannot smuggle the
+		// read outside on the next attempt either.
+		if existing, perr := existingPrefix(clean); perr == nil {
+			if !underRoot(existing, root) {
+				return "", fmt.Errorf("path %q resolves outside the data directory (%s)", p, root)
+			}
 		}
-		return real, nil
+		return clean, nil
 	}
-	return clean, nil
+	if !underRoot(real, root) {
+		return "", fmt.Errorf("path %q resolves outside the data directory (%s)", p, root)
+	}
+	// A file provider must not block the refresh loop on a FIFO or device.
+	if fi, err := os.Stat(real); err == nil && !fi.Mode().IsRegular() && !fi.IsDir() {
+		return "", fmt.Errorf("path %q is not a regular file or directory", p)
+	}
+	return real, nil
+}
+
+// underRoot reports whether clean is root itself or lies beneath it.
+func underRoot(clean, root string) bool {
+	return clean == root || strings.HasPrefix(clean, root+string(os.PathSeparator))
+}
+
+// existingPrefix returns the deepest existing directory of p after resolving
+// symlinks, so an intermediate link can be checked even when the leaf is
+// absent.
+func existingPrefix(p string) (string, error) {
+	for d := p; d != "." && d != string(os.PathSeparator); d = filepath.Dir(d) {
+		if real, err := filepath.EvalSymlinks(d); err == nil {
+			return real, nil
+		}
+	}
+	return "", errors.New("no existing ancestor")
 }

@@ -9,7 +9,7 @@ import (
 func TestCheckFilePath_RejectsEscapes(t *testing.T) {
 	root := t.TempDir()
 	SetFileRoot(root)
-	t.Cleanup(func() { SetFileRoot("") })
+	t.Cleanup(func() { SetFileRoot(os.TempDir()) })
 
 	inside := filepath.Join(root, "ok.txt")
 	if err := os.WriteFile(inside, []byte("x"), 0o644); err != nil {
@@ -41,7 +41,7 @@ func TestCheckFilePath_RejectsEscapes(t *testing.T) {
 func TestCheckFilePath_RejectsSymlinkEscape(t *testing.T) {
 	root := t.TempDir()
 	SetFileRoot(root)
-	t.Cleanup(func() { SetFileRoot("") })
+	t.Cleanup(func() { SetFileRoot(os.TempDir()) })
 
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 	if err := os.WriteFile(outside, []byte("s"), 0o644); err != nil {

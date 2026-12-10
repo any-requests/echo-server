@@ -406,6 +406,17 @@ func (m *Manager[V, R]) loadLocked(p *provider[V]) {
 		}
 		m.acceptLocked(p, vals)
 	case KindRemote, KindCommand:
+		// The cache file and ETag are keyed by provider name, not by source.
+		// After an operator repoints a remote provider at a different URL (or
+		// rewrites a command provider's command), the bytes on disk belong to
+		// the OLD source: serving them (which is what a restart does when the
+		// new source is momentarily unavailable) presents a different dataset
+		// under the new configuration. Only reuse the cache when it was
+		// written for the same source (or when no provenance was recorded yet,
+		// i.e. the first upgrade after this check existed).
+		if !m.cacheMatchesSource(p.cfg.Name, cacheSourceKey(p.cfg)) {
+			return
+		}
 		if data, err := os.ReadFile(m.cachePath(p.cfg.Name)); err == nil {
 			if v, err := m.codec.Decode(data, p.cfg.Format); err == nil {
 				m.acceptLocked(p, []V{v})
@@ -468,7 +479,16 @@ func (m *Manager[V, R]) readFileParts(cfg ProviderConfig) ([]V, error) {
 		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(path, e.Name()))
+		// A directory entry can itself be a symlink pointing outside the
+		// data root; joining the name and reading it would follow the link.
+		// Resolve each entry against the same root the provider was vetted
+		// against, and skip the ones that escape or are not regular files.
+		entryPath, err := checkFileUnder(filepath.Join(path, e.Name()), m.fileRoot())
+		if err != nil {
+			log.Printf("datasets/%s: skipping %s: %v", m.name, e.Name(), err)
+			continue
+		}
+		data, err := os.ReadFile(entryPath)
 		if err != nil {
 			return nil, err
 		}
@@ -580,14 +600,13 @@ func (m *Manager[V, R]) statusLocked(p *provider[V]) ProviderStatus {
 	// report their presence, never the value, so a status/list call cannot leak
 	// a token.
 	s.Headers = maskHeaderValues(p.cfg.Headers)
-	if u, err := url.Parse(p.cfg.URL); err == nil && u.User != nil {
-		// Keep the literal mask readable: url.String() would percent-encode it.
-		u.User = nil
-		raw := u.String()
-		if i := strings.Index(raw, "://"); i >= 0 {
-			raw = raw[:i+3] + MaskedHeader + "@" + raw[i+3:]
-		}
-		s.URL = raw
+	// A provider URL can carry credentials as userinfo or as a query value
+	// (an API key in ?apikey=), and a command provider can embed the same
+	// credential in its shell template. Status is readable by viewers, so none
+	// of them may come back raw.
+	s.URL = MaskedURL(p.cfg.URL)
+	if p.cfg.Kind == KindCommand && strings.TrimSpace(p.cfg.Command) != "" {
+		s.Command = MaskedHeader
 	}
 	if s.Status == "" {
 		s.Status = "empty"
@@ -654,14 +673,22 @@ func (m *Manager[V, R]) Upsert(cfg ProviderConfig) (ProviderStatus, error) {
 		m.providers[cfg.Name] = p
 	}
 	prev := *p // rollback state if a file provider fails to load
-	// URL userinfo is reported masked too; a masked value sent back means
-	// "keep the stored credentials" for the same host/path.
-	if p.cfg.URL != "" && strings.Contains(cfg.URL, "://"+MaskedHeader+"@") {
-		if oldURL, err1 := url.Parse(p.cfg.URL); err1 == nil && oldURL.User != nil {
-			if newURL, err2 := url.Parse(cfg.URL); err2 == nil {
-				newURL.User = oldURL.User
-				cfg.URL = newURL.String()
-			}
+	// A masked credential means "keep what is stored" — but only while it
+	// would go to the same origin. Repointing the provider at another host
+	// while leaving the mask in place must not ship the stored token there.
+	sameOrigin := sameURLOrigin(p.cfg.URL, cfg.URL)
+	// Status masks userinfo AND credential-named query values; both must mean
+	// "keep what is stored" when the status is POSTed back (the console edits
+	// a provider by round-tripping what it listed). Reusing only the userinfo
+	// left ?apikey=*** persisted as the real query token.
+	cfg.URL = inheritMaskedURL(cfg.URL, p.cfg.URL, sameOrigin)
+	// The command provider's whole shell template is masked in status (it can
+	// carry an Authorization header or an API key). A status round-trip (editing
+	// the refresh interval, say) therefore rewrote the stored command to "***"
+	// and the provider stopped producing data. Only an explicit "" clears it.
+	if cfg.Kind == KindCommand && strings.TrimSpace(cfg.Command) == MaskedHeader {
+		if old := strings.TrimSpace(p.cfg.Command); old != "" && old != MaskedHeader {
+			cfg.Command = p.cfg.Command
 		}
 	}
 	// A masked header value means "keep what is stored": status reports mask
@@ -674,8 +701,10 @@ func (m *Manager[V, R]) Upsert(cfg ProviderConfig) (ProviderStatus, error) {
 				merged[k] = v
 				continue
 			}
-			if old, ok := p.cfg.Headers[k]; ok && old != MaskedHeader {
-				merged[k] = old
+			if sameOrigin {
+				if old, ok := p.cfg.Headers[k]; ok && old != MaskedHeader {
+					merged[k] = old
+				}
 			}
 		}
 		cfg.Headers = merged
@@ -766,6 +795,7 @@ func (m *Manager[V, R]) Delete(providerName string) error {
 	delete(m.providers, providerName)
 	os.Remove(m.cachePath(providerName))
 	os.Remove(m.etagPath(providerName))
+	os.Remove(m.sourcePath(providerName))
 	m.reorderLocked()
 	m.rebuildLocked()
 	m.mu.Unlock()
@@ -943,6 +973,9 @@ func (m *Manager[V, R]) refresh(name string) {
 	if err := m.writeCache(name, data); err != nil {
 		log.Printf("datasets/%s: cache write for %s failed: %v", m.name, name, err)
 	}
+	// Record the source the cache now belongs to, so a later restart that
+	// points this provider at a different URL/command does not load these bytes.
+	m.writeSource(name, cacheSourceKey(cfg))
 	m.acceptLocked(p, []V{v})
 	p.lastSync = time.Now()
 	m.rebuildLocked()
@@ -1056,10 +1089,14 @@ func runCommand(command string) ([]byte, error) {
 	var sb limitedBuffer
 	sb.limit = maxFetchBytes
 	cmd.Stdout = &sb
-	var stderr strings.Builder
+	// stderr is only used for the error message, so it is bounded too: an
+	// unbounded strings.Builder let a provider that spams stderr exhaust memory
+	// within the 30 s timeout.
+	var stderr limitedBuffer
+	stderr.limit = 4 << 10
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+		if msg := strings.TrimSpace(string(stderr.buf)); msg != "" {
 			return nil, fmt.Errorf("%v: %s", err, msg)
 		}
 		return nil, err
@@ -1110,6 +1147,44 @@ func (m *Manager[V, R]) writeCache(name string, data []byte) error {
 // etagPath stores the last HTTP validator next to the cached payload, so a
 // restart revalidates with If-None-Match instead of re-downloading the data.
 func (m *Manager[V, R]) etagPath(name string) string { return m.cachePath(name) + ".etag" }
+
+// cacheSourceKey identifies what produced a refreshable provider's cache: the
+// URL for a remote provider, the command for a command provider. The two kinds
+// share one cache slot per provider name, so the kind is part of the key.
+func cacheSourceKey(cfg ProviderConfig) string {
+	switch cfg.Kind {
+	case KindRemote:
+		return "remote:" + cfg.URL
+	case KindCommand:
+		return "command:" + cfg.Command
+	}
+	return ""
+}
+
+// sourcePath records which URL wrote the cache file, so a provider repointed at
+// a different URL does not load the previous source's bytes on restart.
+func (m *Manager[V, R]) sourcePath(name string) string { return m.cachePath(name) + ".src" }
+
+// cacheMatchesSource reports whether the cached payload was written for url.
+// A missing provenance file means the cache predates this check; treat it as a
+// match so existing installations keep working (the next successful sync
+// writes the provenance).
+func (m *Manager[V, R]) cacheMatchesSource(name, url string) bool {
+	raw, err := os.ReadFile(m.sourcePath(name))
+	if err != nil {
+		return true
+	}
+	return strings.TrimSpace(string(raw)) == url
+}
+
+// writeSource records the URL that produced the current cache file.
+func (m *Manager[V, R]) writeSource(name, url string) {
+	path := m.sourcePath(name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return
+	}
+	_ = os.WriteFile(path, []byte(url), 0o600)
+}
 
 func (m *Manager[V, R]) writeETag(name, etag string) {
 	if etag == "" {
@@ -1209,4 +1284,120 @@ func safeName(s string) string {
 		return "provider"
 	}
 	return b.String()
+}
+
+// sameURLOrigin reports whether two provider URLs share scheme, host and port,
+// i.e. whether a credential entered for one is safe to send to the other.
+func sameURLOrigin(a, b string) bool {
+	if strings.TrimSpace(a) == "" || strings.TrimSpace(b) == "" {
+		return false
+	}
+	ua, err := url.Parse(a)
+	if err != nil {
+		return false
+	}
+	ub, err := url.Parse(b)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Host, ub.Host)
+}
+
+// MaskedURL reports a provider URL with credentials replaced: userinfo becomes
+// "***@" and a credential-named query value becomes "***". Kept here (rather
+// than imported from iplookup) so the two engines share one policy while
+// staying independent packages.
+func MaskedURL(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return MaskedHeader
+	}
+	hadUser := u.User != nil
+	u.User = nil
+	q := u.Query()
+	for k := range q {
+		switch strings.ToLower(k) {
+		case "token", "access_token", "apikey", "api_key", "key", "secret",
+			"auth", "password", "sig", "signature", "subscription-key", "x-api-key":
+			q.Set(k, MaskedHeader)
+		}
+	}
+	u.RawQuery = strings.ReplaceAll(q.Encode(), "%2A%2A%2A", MaskedHeader)
+	s := u.String()
+	if hadUser {
+		if i := strings.Index(s, "://"); i >= 0 {
+			s = s[:i+3] + MaskedHeader + "@" + s[i+3:]
+		}
+	}
+	return s
+}
+
+// inheritMaskedURL applies the "*** means keep the stored value" contract to a
+// provider URL. MaskedURL reports both userinfo and credential-named query
+// values as "***"; the console edits a provider by round-tripping that status,
+// so without this the mask overwrote the real userinfo or query token. The
+// inheritance is origin-bound: a URL repointed at another host requires the
+// credential to be re-entered, so the stored one never ships there.
+func inheritMaskedURL(newURL, oldURL string, sameOrigin bool) string {
+	if !sameOrigin || !strings.Contains(newURL, MaskedHeader) || strings.TrimSpace(oldURL) == "" {
+		return newURL
+	}
+	newParsed, err := url.Parse(newURL)
+	if err != nil {
+		return newURL
+	}
+	oldParsed, err := url.Parse(oldURL)
+	if err != nil {
+		return newURL
+	}
+	changed := false
+	// MaskedURL splices a literal "***@" after url.String(), so a round-tripped
+	// URL does not parse cleanly; match userinfo on the raw string instead.
+	hadMaskedUserinfo := strings.Contains(newURL, "://"+MaskedHeader+"@") ||
+		strings.Contains(newURL, "://%2A%2A%2A@")
+	if hadMaskedUserinfo && oldParsed.User != nil {
+		changed = true
+	}
+	q := newParsed.Query()
+	oldQ := oldParsed.Query()
+	for k, vals := range q {
+		switch strings.ToLower(k) {
+		case "token", "access_token", "apikey", "api_key", "key", "secret",
+			"auth", "password", "sig", "signature", "subscription-key", "x-api-key":
+		default:
+			continue
+		}
+		oldVals, ok := oldQ[k]
+		if !ok {
+			continue
+		}
+		for i, v := range vals {
+			if v == MaskedHeader && i < len(oldVals) {
+				vals[i] = oldVals[i]
+				changed = true
+			}
+		}
+		q[k] = vals
+	}
+	if !changed {
+		return newURL
+	}
+	userinfo := ""
+	if hadMaskedUserinfo && oldParsed.User != nil {
+		userinfo = oldParsed.User.String() + "@"
+	}
+	rest := &url.URL{Scheme: newParsed.Scheme, Host: newParsed.Host, Path: newParsed.Path}
+	raw := rest.String()
+	if i := strings.Index(raw, "://"); i >= 0 {
+		raw = raw[:i+3] + userinfo + raw[i+3:]
+	}
+	if rawQ := q.Encode(); rawQ != "" {
+		raw += "?" + rawQ
+	}
+	raw = strings.ReplaceAll(raw, "%7Bip%7D", "{ip}")
+	raw = strings.ReplaceAll(raw, "%7Bip_raw%7D", "{ip_raw}")
+	return raw
 }

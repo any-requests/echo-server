@@ -207,9 +207,12 @@ func TestRemoteCachedCopySurvivesRestartAndFailure(t *testing.T) {
 		t.Fatalf("statuses = %+v, want error", st)
 	}
 
-	// Restart: a fresh manager, same cache dir, config re-declared. It loads
-	// the cached copy without touching the network.
-	cfgJSON, _ := json.Marshal([]ProviderConfig{{Name: "cloud", Kind: KindRemote, Enabled: true, URL: "http://127.0.0.1:1/dead"}})
+	// Restart: a fresh manager, same cache dir, config re-declared with the
+	// SAME url (the endpoint is down, which is what the cache exists for). It
+	// loads the cached copy without touching the network. A different URL is a
+	// different source and deliberately does NOT reuse this cache — see
+	// TestRemoteURLCahngeDropsOldCache.
+	cfgJSON, _ := json.Marshal([]ProviderConfig{{Name: "cloud", Kind: KindRemote, Enabled: true, URL: srv.URL}})
 	m2 := newStr(t, Options[string, string]{
 		CacheDir:   cacheDir,
 		LoadConfig: func() (string, string) { return string(cfgJSON), "" },
@@ -653,4 +656,184 @@ func writeFile(t *testing.T, name, content string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// A status response is readable by viewers; a credential in the query string
+// or in a command template must not come back raw.
+func TestStatusMasksQueryAndCommandCredentials(t *testing.T) {
+	ResetRegistryForTest()
+	m := newStr(t, Options[string, string]{CacheDir: t.TempDir()})
+	if _, err := m.Upsert(ProviderConfig{
+		Name: "q", Kind: KindRemote, Enabled: true, Priority: 50,
+		URL: "https://api.example.com/x.csv?apikey=QUERY-SECRET-123",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Upsert(ProviderConfig{
+		Name: "cmd", Kind: KindCommand, Enabled: true, Priority: 40,
+		Command: `printf '%s' 'curl -H "Authorization: Bearer CMD-SECRET-456"'`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range m.ListStatuses() {
+		switch st.Name {
+		case "q":
+			if strings.Contains(st.URL, "QUERY-SECRET-123") {
+				t.Fatalf("query credential leaked in status URL: %q", st.URL)
+			}
+		case "cmd":
+			if strings.Contains(st.Command, "CMD-SECRET-456") {
+				t.Fatalf("command credential leaked in status: %q", st.Command)
+			}
+		}
+	}
+}
+
+// The "keep the stored secret" contract is bound to the origin: repointing a
+// provider at another host must not replay the old Authorization header at it.
+func TestMaskedHeadersAreNotInheritedAcrossOrigins(t *testing.T) {
+	ResetRegistryForTest()
+	var gotHost, gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		fmt.Fprint(w, "v1")
+	}))
+	defer srv.Close()
+	gotHost = srv.URL
+
+	m := newStr(t, Options[string, string]{CacheDir: t.TempDir()})
+	if _, err := m.Upsert(ProviderConfig{
+		Name: "cloud", Kind: KindRemote, Enabled: true,
+		URL: srv.URL + "/a.csv", Headers: map[string]string{"Authorization": "Bearer REAL-TOKEN"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if gotAuth != "Bearer REAL-TOKEN" {
+		t.Fatalf("first fetch saw %q", gotAuth)
+	}
+	// Point the same provider at a different origin, leaving the mask in place.
+	gotAuth = ""
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		fmt.Fprint(w, "v2")
+	}))
+	defer other.Close()
+	if _, err := m.Upsert(ProviderConfig{
+		Name: "cloud", Kind: KindRemote, Enabled: true,
+		URL: other.URL + "/a.csv", Headers: map[string]string{"Authorization": MaskedHeader},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if gotAuth == "Bearer REAL-TOKEN" {
+		t.Fatalf("the stored token was replayed to a new origin (%s)", gotHost)
+	}
+}
+
+// The console edits a provider by POSTing back the status it listed, and the
+// status masks the command (it may embed an Authorization header) and the URL
+// credentials. Before this was fixed, one such edit persisted "***" as the
+// stored command / query token and the provider stopped working.
+func TestStatusRoundTripKeepsCommandAndURLCredentials(t *testing.T) {
+	ResetRegistryForTest()
+	m := newStr(t, Options[string, string]{CacheDir: t.TempDir()})
+	if _, err := m.Upsert(ProviderConfig{
+		Name: "cmd", Kind: KindCommand, Enabled: true, Priority: 50,
+		Command: `printf '%s' x`, // carries no credential in reality; the mask still applies
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Upsert(ProviderConfig{
+		Name: "remote", Kind: KindRemote, Enabled: true, Priority: 40,
+		URL: "https://user:pass@api.example.com/x.csv?apikey=SECRET-QUERY",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var cmdStatus, urlStatus string
+	for _, st := range m.ListStatuses() {
+		switch st.Name {
+		case "cmd":
+			cmdStatus = st.Command
+		case "remote":
+			urlStatus = st.URL
+		}
+	}
+	if cmdStatus != "***" || !strings.Contains(urlStatus, "***") {
+		t.Fatalf("status did not mask: cmd=%q url=%q", cmdStatus, urlStatus)
+	}
+	// The console's edit: the masked status, with enabled flipped.
+	if _, err := m.Upsert(ProviderConfig{Name: "cmd", Kind: KindCommand, Enabled: true, Command: cmdStatus}); err != nil {
+		t.Fatalf("command round-trip refused: %v", err)
+	}
+	if _, err := m.Upsert(ProviderConfig{Name: "remote", Kind: KindRemote, Enabled: false, URL: urlStatus}); err != nil {
+		t.Fatalf("url round-trip refused: %v", err)
+	}
+	m.mu.Lock()
+	cmd := m.providers["cmd"].cfg.Command
+	rawURL := m.providers["remote"].cfg.URL
+	m.mu.Unlock()
+	if cmd != `printf '%s' x` {
+		t.Fatalf("the status round-trip overwrote the command with %q", cmd)
+	}
+	if rawURL != "https://user:pass@api.example.com/x.csv?apikey=SECRET-QUERY" {
+		t.Fatalf("the status round-trip overwrote the url with %q", rawURL)
+	}
+
+	// Repointing at another origin while leaving the mask in place must not
+	// inherit the stored credential.
+	if _, err := m.Upsert(ProviderConfig{
+		Name: "remote", Kind: KindRemote, Enabled: true,
+		URL: "https://***@other.example.com/x.csv?apikey=***",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	repointed := m.providers["remote"].cfg.URL
+	m.mu.Unlock()
+	if strings.Contains(repointed, "SECRET-QUERY") || strings.Contains(repointed, "user:pass") {
+		t.Fatalf("the stored credential was shipped to another origin: %q", repointed)
+	}
+}
+
+// The on-disk cache and ETag are keyed by provider name, not by source URL.
+// After an operator repoints a remote provider at a different URL, a restart
+// that finds the new URL momentarily unreachable used to load the OLD source's
+// cached bytes and present them under the new configuration. The cache now
+// records which URL wrote it, and a mismatch is treated as a cache miss.
+func TestRemoteURLCahngeDropsOldCache(t *testing.T) {
+	ResetRegistryForTest()
+	srvA := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("AAA")) }))
+	defer srvA.Close()
+	srvB := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("BBB")) }))
+	defer srvB.Close()
+	cacheDir := t.TempDir()
+	m := newStr(t, Options[string, string]{CacheDir: cacheDir})
+	if _, err := m.Upsert(ProviderConfig{Name: "p", Kind: KindRemote, Enabled: true, URL: srvA.URL}); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Current(); got != "AAA" {
+		t.Fatalf("initial = %q", got)
+	}
+	// Repoint to B: it succeeds, so the value must follow.
+	if _, err := m.Upsert(ProviderConfig{Name: "p", Kind: KindRemote, Enabled: true, URL: srvB.URL}); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Current(); got != "BBB" {
+		t.Fatalf("after repoint = %q, want BBB", got)
+	}
+
+	// Simulate a restart against a new, dead URL. The cache on disk was written
+	// by srvB, so neither its bytes nor srvA's may be served under srvC.
+	srvC := httptest.NewServer(nil)
+	srvC.Close()
+	m2 := newStr(t, Options[string, string]{
+		CacheDir: cacheDir,
+		LoadConfig: func() (string, string) {
+			return `[{"name":"p","kind":"remote","enabled":true,"url":"` + srvC.URL + `"}]`, ""
+		},
+	})
+	m2.Init()
+	m2.SyncAll(true)
+	if got := m2.Current(); got == "AAA" || got == "BBB" {
+		t.Fatalf("a provider repointed at a dead URL served the old cache: %q", got)
+	}
 }
