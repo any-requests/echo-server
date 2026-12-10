@@ -778,14 +778,24 @@ PBKDF2-SHA256（21 万次迭代）存储。JWT 签名密钥来自 `ECHO_SERVER_J
   同样目录的精简形式，供 API 文档页使用。
 - 导出：`/api/export/logs.csv|json`、`/api/export/users.csv|json`、`/api/export/config.json`
   （不含敏感值）以及 `/api/audit/export.csv`。
-- `GET /api/system/backup` —— 用 `VACUUM INTO` 生成一致的 SQLite 副本并以流式下载。
+- `GET /api/system/backup` —— 用 `VACUUM INTO` 生成一致的 SQLite 副本并以流式下载。未加密的快照含明文
+  `api_token` 与 `jwt_secret`（备份要能直接恢复，所以必须在文件里）；加 `?encrypt=1` 会按 1 MiB 分块
+  AES-256-GCM 密封（密钥由签名密钥经 HKDF 派生），离开本机存储的文件离开这个实例就解不开。
+  离线解开：
+  ```bash
+  # 密钥来自 ECHO_SERVER_JWT_SECRET（或 echo.db 里 config 表的 jwt_secret）时
+  go run ./tools/backup-open -key "$ECHO_SERVER_JWT_SECRET" \
+      -in echo-server-backup-20261207-120000.db.enc -out backup.db
+  # 得到的就是可直接放回 ECHO_SERVER_DB 的 SQLite 文件
+  ```
 - `GET /api/system` —— 版本、运行时、运行时长、协程/GC、内存、DB 路径/大小、端口、维护标志。
 - `POST /api/system/purge-logs {days|all}` 与 `POST /api/system/rotate-jwt`（后者在密钥来自
   `ECHO_SERVER_JWT_SECRET` 时拒绝，并返回新 token）。
 - `POST /api/replay {method,path,headers,body}` —— 通过 `httptest` 在进程内运行真实的
   `echoHandler`，因此可在控制台内用不同请求头/请求体重放已记录请求（例如确认 UA 伪装判定），无需离开
   控制台。重放不会写入查询日志。
-- `GET /api/views` —— 保存的日志筛选视图（按页面），管理员之间共享。
+- `GET /api/views` —— 保存的日志筛选视图（按页面），按账号隔离；管理员能看到所有账号的视图，
+  列表项带 `username` 标明所有者，删除只作用于自己的行。
 
 可配置暴露哪些字段、默认格式、在线 IP 情报 Provider/缓存/token，以及 API token。启用*要求 API token*
 后，回显请求需要 `X-API-Token: <token>`（或 `?token=<token>`）或有效 JWT。`GET /api/config` 只向
@@ -967,3 +977,13 @@ go test ./... -short     # 跳过所有网络测试
 ## 许可证
 
 [MIT](LICENSE) © 2026 any-requests
+
+内嵌数据带有各自的许可，随二进制分发时一并保留：
+
+- `ipclass/data/residential_proxy_ranges.csv` —— IPinfo 的「IP to Residential Proxy」公开样本，
+  **CC BY 4.0**（归属 IPinfo，来源见文件头注释）。
+- `ipclass/data/datacenter_ranges.csv` —— 由 AWS / Google / Azure / Oracle / Akamai 等各家公开的
+  官方 IP 段合并而成（同一来源清单写在文件头注释里）。
+- `data/ja4db.json` —— JA4DB 众包快照（`github.com/Niicolaa/ja4db-export`）与 FoxIO 的
+  `ja4plus-mapping`（`github.com/FoxIO-LLC/ja4`）融合产物，`meta.source`/`meta.sources` 记录了
+  快照日期与来源；重新生成见 `tools/ja4dbgen`。

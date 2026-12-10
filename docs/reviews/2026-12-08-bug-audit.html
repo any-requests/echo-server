@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Echo Server Bug 审查</title>
+<style>
+:root{--bg:#f6f7f5;--surface:#fff;--line:#dde3df;--ink:#131b18;--ink2:#4a5b55;--brand:#0d6b78;--ok:#0a7a4a;--okbg:#e9f7ef;--warn:#a3520a;--warnbg:#fdf3e3;--crit:#a32a1e;--critbg:#fdeeec;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;--sans:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1614;--surface:#161f1c;--line:#27332f;--ink:#e7eee9;--ink2:#a3b3ac;--brand:#5ecbd8;--ok:#42d392;--okbg:#10261b;--warn:#e2a24a;--warnbg:#2a2110;--crit:#ef7a6b;--critbg:#2b1514}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--sans)}
+main{max-width:1000px;margin:0 auto;padding:32px 16px 80px}
+h1{font-size:24px;margin:0 0 6px;letter-spacing:-.01em}
+.sub{color:var(--ink2);font-size:13px;margin-bottom:22px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:22px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card .n{font-size:26px;font-weight:700;line-height:1.2}
+.card .l{color:var(--ink2);font-size:12px;margin-top:2px}
+.card.ok .n{color:var(--ok)} .card.warn .n{color:var(--warn)} .card.crit .n{color:var(--crit)}
+.item{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.item h3{margin:0 0 6px;font-size:15px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.tag{font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.t-crit{color:var(--crit);background:var(--critbg)} .t-warn{color:var(--warn);background:var(--warnbg)} .t-ok{color:var(--ok);background:var(--okbg)}
+.item p{margin:4px 0;font-size:13.5px;color:var(--ink2)}
+.item .where{font-family:var(--mono);font-size:12px;color:var(--brand)}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;font:12.5px/1.5 var(--mono);margin:8px 0 0}
+.sec{margin:26px 0 10px;font-size:13px;font-weight:700;color:var(--ink2);letter-spacing:.04em;text-transform:uppercase}
+</style></head><body><main>
+<h1>Echo Server · Bug 审查与修复</h1>
+<div class="sub">2026-12-08 · 逐模块读代码 + 独立实例实测 · 每条都有回归测试</div>
+<div class="cards">
+  <div class="card crit"><div class="n">12</div><div class="l">功能性缺陷（已修）</div></div>
+  <div class="card warn"><div class="n">3</div><div class="l">发现的非缺陷/待定</div></div>
+  <div class="card ok"><div class="n">4/4</div><div class="l">门禁全绿（266/17/7/77）</div></div>
+  <div class="card ok"><div class="n">0</div><div class="l">数据竞争 / govulncheck</div></div>
+</div>
+
+<div class="sec">已修复的功能性缺陷</div>
+
+<div class="item"><h3><span class="tag t-crit">凭据丢失</span>数据集 Provider 编辑后命令/URL 凭据被写成 ***</h3>
+<p>控制台保存编辑时把状态原样回传；状态里 command 与 URL 凭据是掩码。只有 userinfo 被继承，command 与 ?apikey= 掩码被持久化，Provider 随即失效。</p>
+<div class="where">datasets/engine.go · inheritMaskedURL / command 继承</div>
+<pre>masked: {"command":"***"} → stored: "***"（旧）
+修复后: cmd=\printf 'x'  url=...?apikey=SECRET123</pre></div>
+
+<div class="item"><h3><span class="tag t-crit">误报成功</span>删除/启停不存在的 API Key、Webhook 返回成功</h3>
+<p>不重要。真实问题是：不存在的 id 返回 200/204，并写一条空名字审计；操作员以为已生效。</p>
+<div class="where">apikeys.go</div>
+<pre>patch-apikey-9999: 200 → 404
+delete-webhook-9999: 204 → 404</pre></div>
+
+<div class="item"><h3><span class="tag t-crit">时间错位</span>查询日志记录的是批量落盘时刻而非请求时刻</span></h3>
+<p>批量写入在提交时打 time.Now；一批卡在慢盘上时，整批时间戳相同且推后，监控上看起来像流量突发。</p>
+<div class="where">storage.go · queryRecord.TS</div>
+<pre>last log ts 由 flush 时刻 → 请求时刻</pre></div>
+
+<div class="item"><h3><span class="tag t-crit">查询扩大</span>?days=2147483647 溢出成 "匹配全部"</h3>
+<p>AddDate 溢出到公元 -5877584 年，ts >= 该年恒真，日志接口返回全表。</p>
+<div class="where">export.go · retentionCutoff 保护</div>
+<pre>days=2147483647 → 400 语义（不再加错误的时间界）</pre></div>
+
+<div class="item"><h3><span class="tag t-crit">误判</span>所有 OpenSSL 客户端（python/curl）被识别成 Java</h3>
+<p>FFDHE 曲线组是 OpenSSL 默认列表，不是 Java 独有；空 UA 时 python 请求被报成 java/runtime，并据此判 spoofed。</p>
+<div class="where">clientid.go · 启发式收紧</div>
+<pre>python 空 UA: name=java → None（不误标）</pre></div>
+
+<div class="item"><h3><span class="tag t-crit">指纹错误</span>JA4H 方法码取前两字母而非规范表</h3>
+<p>WebDAV/WebSocket 方法全错：PROPFIND→pf、MKCOL→ml、PROPPATCH→pp、M-SEARCH→ms、COPY→cy；未知方法应为 00。语言字段也按参考实现补了非字母十六进制规则。</p>
+<div class="where">ja4h.go</div>
+<pre>PROPFIND → pr（旧） / pf（规范）
+MKCOL → mk（旧） / ml（规范）</pre></div>
+
+<div class="item"><h3><span class="tag t-crit">状态陈旧</span>自动刷新用的是挂载时的旧筛选/未读开关</h3>
+<p>日志页每 15 秒轮询用的是首次渲染捕获的 filters；通知页 30 秒轮询忽略"只看未读"。</p>
+<div class="where">frontend Logs.tsx / Notifications.tsx</div>
+<pre>setInterval(() =&gt; load(true, filters)) / load(true, onlyUnread)</pre></div>
+
+<div class="item"><h3><span class="tag t-crit">无法覆盖</span>保存视图达到上限后连"同名覆盖"都被拒</h3>
+<p>覆盖不增长表；"删一个先"是唯一出路，且把更新路径也堵死。</p>
+<div class="where">admin_audit.go · sameName 放行</div>
+<pre>overwrite at cap: 409 → 200</pre></div>
+
+
+<div class="sec">第二轮追加（2026-12-08）</div>
+<div class="item"><h3><span class="tag t-crit">过度删除</span>日志/审计裁剪按 id 边界而非行数</h3>
+<p><code>DELETE ... WHERE id &lt;= MAX(id) - limit</code>：id 有空洞（按时间清理、手工清空都会删行）时会多删；id 稀疏时直接把表清空。</p>
+<div class="where">security.go · trimLogCeiling / trimAuditCeiling</div>
+<pre>3 行（id 1/1000/100000，上限 2）→ 旧: 剩 1 行  新: 剩 2 行</pre></div>
+<div class="item"><h3><span class="tag t-crit">缓存失真</span>IP 情报缓存刷新时重复插入 FIFO 槽</h3>
+<p>同一 IP 过期刷新或 nocache 重查会再追加一个 order 槽，4096 槽被重复项占满，刚刷新过的条目反而被淘汰。</p>
+<div class="where">ip_geo.go · geoCachePut</div>
+<pre>order 槽数 = map 条目数（刷新后仍为 1）</pre></div>
+<div class="item"><h3><span class="tag t-crit">字段消失</span>client.spoofed 在“未伪装”时被 omitempty 删除</h3>
+<p>前端“爬虫身份核验”预设请求 <code>client.spoofed</code>，正常客户端拿不到该字段，无法区分“未伪装”与“未判定”。</p>
+<div class="where">clientid.go · ClientInfo.Spoofed</div>
+<pre>非伪装响应: 旧 {}  新 {"spoofed":false}</pre></div>
+<div class="item"><h3><span class="tag t-crit">空时间戳</span>直连 flush 写入空 ts</h3>
+<p>LogQueryDetailed 会打请求时间，但 writeQueryLogSync 及未来直连调用会绕过它，写入空 ts，破坏筛选/保留/图表分桶。</p>
+<div class="where">storage.go · flushQueryLog</div>
+<pre>flushQueryLog 直连: ts 由 "" → 请求时刻</pre></div>
+<div class="sec">发现的非缺陷与待定项</div>
+<div class="item"><h3><span class="tag t-warn">待定</span>agent_access 只保护 /ip，不保护 /api 读接口</h3>
+<p>页面文案称"所有 Agent 调用"需对应凭证，但 /api/ja4/search 等仍只按 JWT/Key 的普通鉴权放行；agent_access=admin_token 时 viewer key 仍可读。是文档漂移或策略缺口，需要产品决策。</p><div class="where">agent_access.go / main.go 路由</div></div>
+
+<div class="item"><h3><span class="tag t-warn">预期</span>登录"尝试预算"按 TCP peer 计 30 次/15 分钟，畸形登录也算</h3>
+<p>同一出口 IP 下，任何人都可用 30 个坏请求把该 IP 的登录（含管理员）锁 15 分钟。这是拒绝服务面，不是鉴权绕过；已有失败预算按账户隔离，建议把尝试预算改为按账户或提高阈值。</p><div class="where">security.go · authAttemptLimit</div></div>
+
+<div class="item"><h3><span class="tag t-warn">非缺陷</span>JA4_o 第二段哈希是线序 cipher（与规范一致）</h3>
+<p>一度以为是排序哈希，核对 Zeek 参考实现（b_hash(ja4_b)）与规范示例后确认原实现正确，未改。</p><div class="where">hello_parse.go</div></div>
+
+<div class="sec">验证证据</div>
+<div class="item"><pre>go test ./... -race -count=1   → 全部通过（含 11 条新增回归）
+leaf-walk 266 / security 17 / perf 7 / console-interactions 77 → 0 failed
+gofmt / go vet / staticcheck   → 干净（除既有 SA1019 弃用告警）
+实际实例：无效 id=404、days 溢出不再全表、PROPFIND→pf、日志时间=请求时刻
+webhook 端到端：HMAC 校验通过、失败仅每小时 1 条通知</pre></div>
+<div class="sub" style="margin-top:18px">所有改动尚未提交；本轮共 61 文件 +1935/−262（含上一轮的发布修复）。</div>
+</main></body></html>

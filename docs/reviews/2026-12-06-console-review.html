@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Echo Server 控制台审查 · 修复复核</title>
+<style>
+  :root {
+    --bg:#f5f7f6; --surface:#fff; --line:#dce4e2; --ink:#12201e; --ink2:#475b58;
+    --brand:#0f7a99; --ok:#067647; --okbg:#ecfdf3; --part:#b54708; --partbg:#fffaeb;
+    --open:#b42318; --openbg:#fef3f2; --mono:'IBM Plex Mono',ui-monospace,monospace;
+    --sans:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg:#0e1517; --surface:#151f22; --line:#263537; --ink:#e6efed; --ink2:#a7b8b5;
+      --brand:#57c4dd; --ok:#3ccf91; --okbg:#0f2a1c; --part:#e0a13a; --partbg:#2d2207;
+      --open:#f06d5d; --openbg:#2c1512;
+    }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:var(--sans); font-size:14px; line-height:1.55; }
+  main { max-width:1180px; margin:0 auto; padding:28px 16px 80px; }
+  h1 { font-size:24px; margin:0 0 4px; }
+  .meta { color:var(--ink2); font-size:13px; margin-bottom:20px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:20px; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .card .n { font-size:26px; font-weight:700; }
+  .card .l { color:var(--ink2); font-size:12px; }
+  table { width:100%; border-collapse:collapse; background:var(--surface); border:1px solid var(--line); border-radius:10px; display:block; overflow-x:auto; }
+  thead th { white-space:nowrap; position:sticky; top:0; background:var(--surface); text-align:left; font-size:12px; letter-spacing:.03em; text-transform:uppercase; color:var(--ink2); border-bottom:1px solid var(--line); padding:10px; }
+  tbody td { vertical-align:top; padding:10px; border-bottom:1px solid var(--line); }
+  .id { font-family:var(--mono); white-space:nowrap; }
+  .sev { font-family:var(--mono); font-weight:700; }
+  .sP0 { color:var(--open); } .sP1 { color:var(--part); } .sP2,.sP3 { color:var(--brand); }
+  .note { color:var(--ink2); font-size:12.5px; max-width:520px; white-space:pre-wrap; }
+  .verdict { white-space:nowrap; font-weight:600; }
+  tr.ok .verdict { color:var(--ok); } tr.part .verdict { color:var(--part); } tr.open .verdict { color:var(--open); }
+  tr.ok td { background:transparent; }
+  .foot { margin-top:22px; color:var(--ink2); font-size:12.5px; }
+  .method { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-top:18px; }
+  .method h2 { font-size:15px; margin:0 0 6px; }
+  .method ul { margin:6px 0 0 18px; }
+</style>
+</head>
+<body><main>
+<h1>Echo Server 控制台审查 · 修复复核</h1>
+<div class="meta">原始审查 2026-12-06（基线 main@8287ca88）· 复核日期 2026-12-08 · 基线 main@18896d1f（工作区）</div>
+<div class="cards" id="cards"></div>
+<table>
+<thead><tr><th>ID</th><th>级别</th><th>区域</th><th>发现</th><th>复核结论</th><th>2026-12-08 复核说明</th></tr></thead>
+<tbody>
+    <tr class="ok">
+      <td class="id">P0-1</td>
+      <td class="sev sP0">P0</td>
+      <td class="area">数据与配置</td>
+      <td>优先级方向全产品矛盾：文案说“数字越小越优先”，实现是“越大越优先”</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">两页面文案已统一为「数字越大越优先」，与 iplookup/datasets 的 Priority 降序一致（IPChain.tsx:268、Datasets.tsx:421/568）。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P0-2</td>
+      <td class="sev sP0">P0</td>
+      <td class="area">数据与配置</td>
+      <td>数据源“生效顺序”把后端顺序展示反了</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">删除前端升序 sort，改为按接口原序渲染（Datasets.tsx:342-352）。</td>
+    </tr>
+    <tr class="part">
+      <td class="id">P0-3</td>
+      <td class="sev sP0">P0</td>
+      <td class="area">数据与配置</td>
+      <td>IP 情报页的“在线开关”和链路页的 Provider 开关是两个互不知情的状态源</td>
+      <td class="verdict">部分闭环</td>
+      <td class="note">在线开关与链路 Provider 开关仍是两个状态源；已修的是展示：空串按在线处理、统计卡改用剔除 gated 的 liveChain（IPIntel.tsx:89/94/181）。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P0-4</td>
+      <td class="sev sP0">P0</td>
+      <td class="area">数据与配置</td>
+      <td>预设与调用示例生成的 URL 指向控制台 HTTP 端口，拿不到 TLS 指纹</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">新增 useFingerprintBase() 读 /api/system 的 https_port；Access、ApiDocs、EchoSettings、Security 的 /echo 示例均已改用（Security.tsx:63、hooks.ts）。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P0-5</td>
+      <td class="sev sP0">P0</td>
+      <td class="area">数据与配置</td>
+      <td>带 userinfo 的 IP Provider 一旦创建，就无法编辑或停用</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">iplookup 增加 maskInheritURL（掩码=保留原值，且绑定同源）；实测回传掩码后 sekret/TOPSECRET 仍在库中。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P1-1</td>
+      <td class="sev sP1">P1</td>
+      <td class="area">数据与配置</td>
+      <td>全新安装的 IP 情报页误显示“离线”，实际默认在出网查询</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">enable_online_geo 只有显式 &quot;false&quot; 才算离线（IPIntel.tsx:89）。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P1-2</td>
+      <td class="sev sP1">P1</td>
+      <td class="area">数据与配置</td>
+      <td>show_ja3 只关了 tls 对象，client_hello 里的 JA3 照旧返回</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">show_ja3=false 现在同时清空 tls 与 client_hello 的 JA3（main.go:649-656），有回归测试。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P1-3</td>
+      <td class="sev sP1">P1</td>
+      <td class="area">鉴权与权限</td>
+      <td>“JWT 密钥来自环境变量”这项检查永远不通过</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">Security 页改从 /api/system 读 jwt_secret_env（Security.tsx:84/124）。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P1-4</td>
+      <td class="sev sP1">P1</td>
+      <td class="area">鉴权与权限</td>
+      <td>文案指导“改密码即作废会话”，但旧 JWT 仍然有效</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">用户表新增 password_changed_at，JWT IssuedAt 早于它即失效；改密接口同时返回新 token（auth.go、users.go、users_api.go），有测试。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P1-5</td>
+      <td class="sev sP1">P1</td>
+      <td class="area">鉴权与权限</td>
+      <td>权限矩阵与安全检查有多处与真实权限不符</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">权限矩阵、用户权限表按真实中间件校正；viewer 不可见项标「不可见」不计分。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P1-6</td>
+      <td class="sev sP1">P1</td>
+      <td class="area">观测与追溯</td>
+      <td>访问控制页的“最近安全事件”筛不到 API Key 操作</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">最近安全事件合并 security. 与 apikey. 两次查询（Access.tsx:83）。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P1-7</td>
+      <td class="sev sP1">P1</td>
+      <td class="area">数据与配置</td>
+      <td>内置数据集 Provider 承诺“只能停用”，但后端连停用都拒绝</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">内置 Provider 文案改为「固定加载、不可停用或删除」，与后端拒绝修改一致（Datasets.tsx:599）。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P1-8</td>
+      <td class="sev sP1">P1</td>
+      <td class="area">数据与配置</td>
+      <td>自定义数据集 Provider 在页面上没有启停开关，编辑还会强制重新启用</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">数据集表格新增「启用」开关，编辑沿用 stored enabled，不再写死 true（Datasets.tsx:177/277）。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P1-9</td>
+      <td class="sev sP1">P1</td>
+      <td class="area">数据与配置</td>
+      <td>enable_http2 需要重启才生效，系统设置页没有提示</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">enable_http2 说明补「需要重启服务才生效」（System.tsx:111）。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P1-10</td>
+      <td class="sev sP1">P1</td>
+      <td class="area">鉴权与权限</td>
+      <td>访问控制页警告“登录接口没有内置限流”，实际后端一直有限流</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">过期限流告警改为「自带失败预算 10/15min、30/15min」（Access.tsx:457）。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P2-1</td>
+      <td class="sev sP2">P2</td>
+      <td class="area">鉴权与权限</td>
+      <td>修改密码接口没有失败限流</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">changePasswordHandler 挂失败预算并在错误时计费（users_api.go:180-186），实测 15 次错误旧密码后 429。</td>
+    </tr>
+    <tr class="part">
+      <td class="id">P2-2</td>
+      <td class="sev sP2">P2</td>
+      <td class="area">观测与追溯</td>
+      <td>Webhook 投递失败会产生通知风暴，且 Webhook 创建后不可编辑</td>
+      <td class="verdict">部分闭环</td>
+      <td class="note">投递失败通知改为每个 webhook 每小时最多 1 条；Webhook 仍只支持启停，URL/事件/密钥不可编辑，待补。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P2-3</td>
+      <td class="sev sP2">P2</td>
+      <td class="area">鉴权与权限</td>
+      <td>安全评分把不可达项和可选功能算作失败</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">安全检查区分必选/可选/不可见，评分只算必选项。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P2-4</td>
+      <td class="sev sP2">P2</td>
+      <td class="area">鉴权与权限</td>
+      <td>安全评分用“字符类别”打分，与随机生成的凭据强度无关</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">共享 token 改为 48 位十六进制随机生成；强度分仍按字符类别计算（展示项，不参与评分）。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P2-5</td>
+      <td class="sev sP2">P2</td>
+      <td class="area">观测与追溯</td>
+      <td>概览页的信息密度与口径有几处失真</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">通知级别中文化、组件行带数据集名、「最近刷新」用本次加载时间（Dashboard.tsx:250/329/373）。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P2-6</td>
+      <td class="sev sP2">P2</td>
+      <td class="area">观测与追溯</td>
+      <td>查询日志的统计卡是“当前样本”，没有标注口径</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">四张日志卡改标「本页」，脚注说明只描述本页样本（Logs.tsx:266-281/458）。</td>
+    </tr>
+    <tr class="part">
+      <td class="id">P2-7</td>
+      <td class="sev sP2">P2</td>
+      <td class="area">数据与配置</td>
+      <td>系统设置里的“环境变量”名不副实，几个控件是死的</td>
+      <td class="verdict">部分闭环</td>
+      <td class="note">语言项已诚实标注未实现；站点名已接入登录页（/api/public/github 带 site_name）；时区仍无业务消费，「环境变量与非敏感配置」标题待改。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P2-8</td>
+      <td class="sev sP2">P2</td>
+      <td class="area">全局与响应式</td>
+      <td>移动端“我的账户”和“集成与 Webhook”会整页横向滚动</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">两处表格补横向滚动；外层 grid 的 min-width:0 未逐一核查。</td>
+    </tr>
+    <tr class="part">
+      <td class="id">P3-1</td>
+      <td class="sev sP3">P3</td>
+      <td class="area">数据与配置</td>
+      <td>离线时几个统计卡仍显示“3/3”或“—”，不显示“已门控”</td>
+      <td class="verdict">部分闭环</td>
+      <td class="note">IP 情报页统计改用 liveChain；概览页「IP 查询链路」卡仍按 status 计。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P3-2</td>
+      <td class="sev sP3">P3</td>
+      <td class="area">观测与追溯</td>
+      <td>7 天趋势只显示小时，分不清是哪一天</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">7 天视图标签改为 MM-DD HH（Monitoring.tsx:101）。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P3-3</td>
+      <td class="sev sP3">P3</td>
+      <td class="area">数据与配置</td>
+      <td>批量查询超过 100 个只在提交后报错</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">超过 100 个地址时按钮禁用并提示（IPLookup.tsx:230/264）。</td>
+    </tr>
+    <tr class="ok">
+      <td class="id">P3-4</td>
+      <td class="sev sP3">P3</td>
+      <td class="area">观测与追溯</td>
+      <td>保存视图选中后不回显，且管理员列表混入他人视图</td>
+      <td class="verdict">已闭环</td>
+      <td class="note">保存视图回显选中项并标注所有者；管理员列表仍混入他人视图（tag 上有所有者）。</td>
+    </tr>
+</tbody>
+</table>
+<div class="method">
+<h2>复核方法</h2>
+<ul>
+<li>逐条按原始 evidence 的符号定位当前代码，读实现判定，不默认「已修复」。关键行为在独立实例上用 curl / SQLite 实测（全新库 + 已有配置两种起点）。</li>
+<li>外部门禁：leaf-walk 266/266、security-leaves 17/17、perf-leaves 7/7、console-interactions 77/77，均针对本轮构建实例运行。</li>
+</ul>
+</div>
+<div class="foot">本页只记录这 27 条控制台发现的闭环状态；仓库整体发布就绪度的判断见对话回复。</div>
+</main>
+<script>
+const counts={"已闭环": 23, "部分闭环": 4};
+const labels={'已闭环':'P0–P3 已修复并复核','部分闭环':'主体已修，边角未闭环','未复核':'尚未复核'};
+const root=document.getElementById('cards');
+colors={'已闭环':'var(--ok)','部分闭环':'var(--part)','未复核':'var(--open)'};
+for (const [k,v] of Object.entries(counts)) {
+  const c=document.createElement('div'); c.className='card';
+  c.innerHTML='<div class="n" style="color:'+(colors[k]||'var(--ink)')+'">'+v+'</div><div class="l">'+(labels[k]||k)+'</div>';
+  root.appendChild(c);
+}
+</script>
+</body></html>

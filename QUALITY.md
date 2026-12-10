@@ -181,11 +181,11 @@ conditions the tools create. It does not cover: console behaviour beyond the int
 action links that only exist once a page has data, and download dialogs), third-party upstream APIs under their
 own outages, and load beyond the 100k-connection measurement in the README.
 
-The `datasets` package tests are order-dependent: they share the process-wide
-file root (`os.TempDir()`) and leave background `Init` refresh goroutines
-running, so `go test ./datasets -shuffle=on` can hang or fail when tests run in
-an unusual order. CI runs the default order (no `-shuffle`), which is
-reliably green. Order-dependencies the main package had are fixed (the JA4
-lookup tests now reset the shared manager, and the metrics-summary test drains
-the async log writer first), so `go test . -shuffle=on` is green; `datasets`
-still needs the same treatment before shuffle can be enabled repo-wide.
+The `datasets` package tests share the process-wide file root
+(`os.TempDir()`) and leave background `Init` refresh goroutines running. The
+sandbox tests used to reset the root to `""` on cleanup, which disables file
+providers; any test that ran after them in a shuffled order failed (and one
+blocked `httptest` shutdown hung the run). They restore `os.TempDir()` instead,
+so `go test ./datasets -shuffle=on` is green across seeds now, and
+`go test . -shuffle=on` already was (the JA4 tests reset the shared manager and
+the metrics-summary test drains the async log writer first).

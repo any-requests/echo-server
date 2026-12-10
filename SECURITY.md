@@ -40,8 +40,10 @@ This is a self-hosted debugging service and some behaviour is intentional by des
 - `GET /api/openapi.json`, `/health`, `/metrics`, and the echo endpoint are intentionally public
   unless `require_token` is enabled. `/metrics` can be restricted with the shipped IP allow/deny
   rules or a reverse proxy.
-- Rate limiting currently applies to echo traffic only; put the login/setup endpoints behind a
-  reverse proxy with rate limiting if the console is exposed to the internet.
+- Login/setup/register carry an always-on failure budget (10 failures per account+client and 30
+  per client in a 15-minute window), and `POST /api/me/password` is charged to the same budget.
+  Echo traffic has its own per-IP limiter. A reverse-proxy layer is still recommended for
+  internet-facing consoles, but it is no longer the only protection.
 
 Reports about these documented behaviours are still welcome as hardening suggestions, but they
 are not treated as vulnerabilities on their own.

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Echo Server 第三轮 Bug 审查</title>
+<style>
+:root{--bg:#f6f7f5;--surface:#fff;--line:#dde3df;--ink:#131b18;--ink2:#4a5b55;--brand:#0d6b78;--ok:#0a7a4a;--okbg:#e9f7ef;--warn:#a3520a;--warnbg:#fdf3e3;--crit:#a32a1e;--critbg:#fdeeec;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;--sans:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1614;--surface:#161f1c;--line:#27332f;--ink:#e7eee9;--ink2:#a3b3ac;--brand:#5ecbd8;--ok:#42d392;--okbg:#10261b;--warn:#e2a24a;--warnbg:#2a2110;--crit:#ef7a6b;--critbg:#2b1514}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--sans)}
+main{max-width:1000px;margin:0 auto;padding:32px 16px 80px}
+h1{font-size:24px;margin:0 0 6px;letter-spacing:-.01em}
+.sub{color:var(--ink2);font-size:13px;margin-bottom:22px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:22px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card .n{font-size:26px;font-weight:700;line-height:1.2}
+.card .l{color:var(--ink2);font-size:12px;margin-top:2px}
+.card.ok .n{color:var(--ok)} .card.warn .n{color:var(--warn)} .card.crit .n{color:var(--crit)}
+.item{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.item h3{margin:0 0 6px;font-size:15px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.tag{font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.t-crit{color:var(--crit);background:var(--critbg)} .t-warn{color:var(--warn);background:var(--warnbg)} .t-ok{color:var(--ok);background:var(--okbg)}
+.item p{margin:4px 0;font-size:13.5px;color:var(--ink2)}
+.item .where{font-family:var(--mono);font-size:12px;color:var(--brand)}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;font:12.5px/1.5 var(--mono);margin:8px 0 0}
+.sec{margin:26px 0 10px;font-size:13px;font-weight:700;color:var(--ink2);letter-spacing:.04em;text-transform:uppercase}
+</style></head><body><main>
+<h1>Echo Server · 第三轮 Bug 审查</h1>
+<div class="sub">2026-12-10 · 逐模块读代码 + 独立实例实测 + fuzz/race/行为检查器 · 每条都有回归测试</div>
+<div class="cards">
+  <div class="card crit"><div class="n">11</div><div class="l">功能性缺陷（已修）</div></div>
+  <div class="card warn"><div class="n">4</div><div class="l">发现的非缺陷/待定</div></div>
+  <div class="card ok"><div class="n">5/5</div><div class="l">门禁全绿（266/17/7/77 + 实测）</div></div>
+  <div class="card ok"><div class="n">0</div><div class="l">race / fuzz 失败</div></div>
+</div>
+
+<div class="sec">已修复的功能性缺陷</div>
+
+<div class="item">
+<h3><span class="tag t-crit">高</span>数据源「启用」开关会丢掉请求头与 format</h3>
+<p>控制台勾选/取消某数据源时只提交了部分字段。<code>headers</code>（含 Authorization）与 <code>format</code> 不在提交体里，Toggle 一次就被抹掉，私有数据集随后 401/解码失败。同一页的「编辑」也漏发 <code>format</code>。IP 链路页用的是全量展开，无此问题。</p>
+<p class="where">frontend/src/pages/Datasets.tsx · toggle() / submit()</p>
+<pre>toggle 前 url=/x  headers={"Authorization":"Bearer HDR"} format=json
+toggle 后（旧）url=/x  headers=(丢失) format=(丢失)
+toggle 后（新）保留 headers 与 format</pre>
+</div>
+
+<div class="item">
+<h3><span class="tag t-crit">高</span>代理转发头带端口/方括号时客户端 IP 丢失</h3>
+<p>可信代理下，<code>X-Forwarded-For: 8.8.8.8:1234</code> 或 <code>[2001:db8::1]:443</code> 只按裸字面量解析，解析失败被跳过，请求被记成代理自身地址——所有这类客户端合并进一条日志、共用同一个限流/黑名单身份。</p>
+<p class="where">security.go · clientIPForSecurity / parseForwardedIP</p>
+<pre>XFF "8.8.8.8:1234"        -> 旧 127.0.0.1（代理）  新 8.8.8.8
+XFF "[2001:db8::1]:443"  -> 旧 127.0.0.1（代理）  新 2001:db8::1
+XFF "fe80::1%eth0"       -> 旧 丢弃            新 fe80::1</pre>
+</div>
+
+<div class="item">
+<h3><span class="tag t-crit">高</span>body_limit_kb 溢出令所有带 body 的请求 400</h3>
+<p>该字段是自由文本；填一个天文数字时 <code>int64(kb)*1024</code> 溢出为负数，<code>MaxBytesReader</code> 视为「已超限」，于是登录、配置、所有 POST 全部 400。会话过期后无法再登录，只能改库。</p>
+<p class="where">security.go · securityMiddleware</p>
+<pre>body_limit_kb=9e18
+旧: POST /api/login -> 400（连登录都挂）
+新: 夹紧到 int64 安全上限，9e18 视作极大值，请求正常</pre>
+</div>
+
+<div class="item">
+<h3><span class="tag t-crit">中</span>限流桶表在地址洪峰下无硬上限</h3>
+<p>原先只在 &gt;20000 时清理「已过期」桶；一分钟内涌入大量不同 IP 时无一过期，表可无限增长（实测 3 万 peer 撑到 6 万桶）。初版修复每次插入都排序 2 万键、在全局锁内，30k 用例跑了 120 秒——那是热路径上的真实性能塌陷；改为一次性驱逐到水位线后降到 0.2 秒。</p>
+<p class="where">security.go · allowRate / evictOldestBucketsLocked</p>
+<pre>3 万不同 IP 一分钟内请求
+旧: buckets=60000（无上限）
+新: buckets&lt;=20000，且下次超限前不再重复排序</pre>
+</div>
+
+<div class="item">
+<h3><span class="tag t-warn">中</span>通知正文按字节截断切断 UTF-8</h3>
+<p><code>Notify</code> 把正文截到 4000 字节，中文正好切在多字节字符中间，SQLite 里存非法 UTF-8，控制台渲染成乱码/替换符；User-Agent 的 200 字节截断同理。改为按 rune 边界回退。</p>
+<p class="where">admin_audit.go · Notify / truncateUTF8；storage.go · flushQueryLog</p>
+<pre>Notify(body=中×2000)
+旧: stored 4000 bytes, utf8.Valid=false
+新: stored 至多 3999 bytes，恰在字符边界，Valid=true</pre>
+</div>
+
+<div class="item">
+<h3><span class="tag t-warn">中</span>查询日志 CSV 导出缺客户端识别与指纹列</h3>
+<p>JSON 导出带 client_name/family/source、ja4/ja3、spoofed、user_agent；CSV 只有 6 列。页面称 CSV 是「适合表格分析、字段固定」的导出，实际缺了本产品存在的意义（识别谁在访问）。已补齐为与 JSON 同字段。</p>
+<p class="where">export.go · logsExportHandler</p>
+<pre>旧: ts,method,path,ip,connection_type,country
+新: +client_name,client_family,client_source,ja4,ja3,spoofed,user_agent</pre>
+</div>
+
+<div class="item">
+<h3><span class="tag t-warn">中</span>多页面写操作绕过了统一 API 客户端，401 不登出</h3>
+<p>通知清理、保存视图删除、API Key 启停/删除、Webhook 启停/删除都用裸 <code>fetch</code> + <code>throw Error(text)</code>：401 时不会走 <code>ApiError</code> 触发的登出，错误提示也只显示原始文本，且各处行为不一致。统一改走 <code>deleteJSON/patchJSON</code>。</p>
+<p class="where">frontend Notifications/Logs/Security/Integrations</p>
+</div>
+
+<div class="item">
+<h3><span class="tag t-warn">低</span>删除/标记不存在的资源返回成功</h3>
+<p>保存视图删除（admin 路径）与通知标记已读，对不存在的 id 返回 204/200「ok」，与 API Key / Webhook 删除已确立的 404 语义不一致，操作员会误以为生效。已改为 404。</p>
+<p class="where">admin_audit.go · savedViewHandler / notificationHandler</p>
+</div>
+
+<div class="item">
+<h3><span class="tag t-warn">低</span>Webhook 投递 goroutine 无并发上限</h3>
+<p>每个事件为每个订阅起一个 goroutine，超时 8s。慢/死接收端遇上高频事件（每次保存都触发的 config.update）会无限堆积。加了进程级 64 并发上限，超出时跳过并把原因写进该行 last_status，而不是阻塞调用方。</p>
+<p class="where">apikeys.go · emitEvent / webhookDeliverySem</p>
+</div>
+
+<div class="item">
+<h3><span class="tag t-warn">中</span>数据源换了 URL 后重启仍读旧 URL 的缓存</h3>
+<p>远程数据的缓存与 ETag 按 provider 名存放，不记来源。操作员把某 provider 改指到另一个 URL 后，若重启时新地址恰不可达，管理端会加载旧地址写入的字节，把另一个数据源的内容当成当前配置提供。缓存现已记录写入它的 URL，来源不符视为缓存失效。</p>
+<p class="where">datasets/engine.go · loadLocked / cacheMatchesSource / writeSource</p>
+<pre>provider p 曾指向 A，缓存写盘；改指到 B 后重启且 B 不可达
+旧: Current=A 的缓存字节（错数据源）
+新: 不加载，等待 B 的同步</pre>
+</div>
+
+<div class="item">
+<h3><span class="tag t-warn">低</span>/ip 手拼 JSON，RemoteAddr 含引号时产出非法 JSON</h3>
+<p>快路径为省一次 Marshal 手工拼 <code>{"ip":"…"}</code>，假设地址必是合法 IP 字面量。解析失败时回退成原始 <code>RemoteAddr</code>，若其中含 <code>"</code>/<code>\</code> 就返回非法 JSON；text 分支还能用换行注入额外行。正常网络栈不会产生这种值，但代理/测试注入可达。</p>
+<p class="where">ip_only.go · ipOnlyHandler / jsonString / sanitizePlainValue</p>
+</div>
+
+<div class="sec">发现的非缺陷与待定项</div>
+
+<div class="item">
+<h3><span class="tag t-ok">非缺陷</span>JA4_o 第二段与第三段</h3>
+<p>一度怀疑 JA4_o 的排序/字段，核对 Zeek 参考实现后确认第二段是线序 cipher 的哈希、第三段保留 SNI/ALPN，与规范一致，未改（既有回归测试已锁定）。</p>
+</div>
+
+<div class="item">
+<h3><span class="tag t-ok">非缺陷</span>信任代理列表配了无效项</h3>
+<p><code>trusted_proxies</code> 非空但全为无效项时，结果为空列表——连回环也不再默认可信。这是保守的安全默认（宁可不信转发头），不是缺陷；只是控制台无提示。</p>
+</div>
+
+<div class="item">
+<h3><span class="tag t-warn">待定</span>配置值是自由文本，几乎无格式校验</h3>
+<p><code>log_retention_days="abc"</code>、<code>rate_limit_per_min="-5"</code> 等会被接受并存库，运行时按默认/禁用语义降级。不是崩溃面（已有 clamp/边界保护），但对操作员是「存了却没生效」的静默失败。是否需要保存时校验，属于产品决策。</p>
+</div>
+
+<div class="item">
+<h3><span class="tag t-warn">待定</span>删除用户不清理其保存视图</h3>
+<p>账号删除后 <code>saved_views.username</code> 仍保留（行还在，只是没人能看到/删）。数量有每账号上限，不会无限增长；是否级联删除属产品决策。</p>
+</div>
+
+<div class="sec">验证证据</div>
+<pre>go test ./... -count=1 -race      全部通过（含本轮新增回归）
+fuzz ParseClientHello / H2SniffFeed  各 30s、约 150 万 execs，无失败
+leaf-walk 266 / security 17 / perf 7 / console-interactions 77  ->  0 failed
+gofmt / go vet                    干净
+实际实例：XFF 带端口正确解析、body_limit 溢出不再 400 登录、
+          数据集 toggle 保留 headers+format、CSV 导出含客户端列、
+          不存在 id 删除/标记返回 404、限流 3 万 IP 桶表封顶</pre>
+<p class="sub" style="margin-top:18px">所有改动尚未提交。</p>
+</main></body></html>

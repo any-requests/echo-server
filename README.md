@@ -827,13 +827,23 @@ metadata); set `webhook_allow_private=true` to deliver to private endpoints. A t
 - Exports: `/api/export/logs.csv|json`, `/api/export/users.csv|json`, `/api/export/config.json` (secrets
   excluded) and `/api/audit/export.csv`.
 - `GET /api/system/backup` — consistent `VACUUM INTO` copy of the SQLite database, streamed as a download.
+  The plain snapshot carries `api_token` and `jwt_secret` in clear (a backup has to be restorable);
+  `?encrypt=1` seals it with chunked AES-256-GCM under a key HKDF-derived from the signing secret, so
+  a file that leaves the host is useless elsewhere. To open it offline:
+  ```bash
+  go run ./tools/backup-open -key "$ECHO_SERVER_JWT_SECRET" \
+      -in echo-server-backup-20261207-120000.db.enc -out backup.db
+  # backup.db is a plain SQLite file, ready for ECHO_SERVER_DB
+  ```
 - `GET /api/system` — version, runtime, uptime, goroutines/GC, memory, DB path/size, ports, maintenance flag.
 - `POST /api/system/purge-logs {days|all}` and `POST /api/system/rotate-jwt` (the latter refuses when the secret
   comes from `ECHO_SERVER_JWT_SECRET` and returns a fresh token).
 - `POST /api/replay {method,path,headers,body}` — runs the real `echoHandler` in-process through `httptest`, so a
   logged request can be re-executed with different headers/body (e.g. to confirm a UA-spoof verdict) without
   leaving the console. Replays are not written to the query log.
-- `GET /api/views` — saved log filter views (per page), shared across admins.
+- `GET /api/views` — saved log filter views (per page), scoped to the account that saved them;
+  admins can see every account's views, each list item carries `username`, and a delete only
+  touches the caller's own row.
 
 Configure which fields are exposed, default format, online IP-intel provider/cache/token, and the API token.
 When *require API token* is on, echo requests need `X-API-Token: <token>` (or `?token=<token>`) or a valid JWT.
@@ -1022,3 +1032,13 @@ commit conventions. Security issues must go through the private advisory link in
 ## License
 
 [MIT](LICENSE) © 2026 any-requests
+
+The embedded data carries its own licences; keep them with the binary:
+
+- `ipclass/data/residential_proxy_ranges.csv` — IPinfo's public "IP to Residential Proxy" sample,
+  **CC BY 4.0** (attribution: IPinfo; source noted in the file header).
+- `ipclass/data/datacenter_ranges.csv` — merged from the official published ranges of AWS, Google,
+  Azure, Oracle and Akamai (the source list is in the file header).
+- `data/ja4db.json` — a fusion of the JA4DB crowd snapshot (`github.com/Niicolaa/ja4db-export`) and
+  FoxIO's `ja4plus-mapping` (`github.com/FoxIO-LLC/ja4`); `meta.source` and `meta.sources` record the
+  snapshot dates. Regenerate with `tools/ja4dbgen`.
