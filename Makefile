@@ -13,7 +13,7 @@ LDFLAGS     := -s -w \
 	-X main.buildCommit=$(COMMIT) \
 	-X main.buildDate=$(BUILD_DATE)
 
-.PHONY: help frontend build build-fast test vet lint snapshot release-snapshot docker docker-smoke clean run loadtest lite ghcr-prune
+.PHONY: help frontend build build-fast test vet lint snapshot release-snapshot docker docker-smoke clean run loadtest lite ghcr-prune backup-open
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -98,6 +98,9 @@ lite: ## Build the lite binary (no database; /ip and /echo only at runtime)
 ghcr-prune: ## Dry-run the GHCR retention window (GHCR_KEEP=3, GH_TOKEN=...); add APPLY=1 to delete
 	go run ./tools/ghcr-prune -owner $(or $(GHCR_OWNER),any-requests) -package $(BINARY) \
 		-keep $(or $(GHCR_KEEP),3) $(if $(APPLY),-apply)
+
+backup-open: ## Build the offline decryptor for encrypted backups (go build ./tools/backup-open)
+	go build -trimpath -o $(BINARY)-backup-open ./tools/backup-open
 
 loadtest: ## High-concurrency load test against a running lite server (CONNS=100000)
 	go run ./tools/loadtest -mode $(or $(MODE),drive) -c $(or $(CONNS),100000) \
