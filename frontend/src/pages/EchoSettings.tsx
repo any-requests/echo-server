@@ -32,7 +32,7 @@ import {
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import { Config, getJSON, postJSON } from '../api';
-import { useApiError } from '../hooks';
+import { useApiError, useFingerprintBase } from '../hooks';
 import { useSession } from '../session';
 import PageHeader from '../components/PageHeader';
 
@@ -149,6 +149,7 @@ const PRESETS = [
 const EchoSettings: React.FC = () => {
   const { token, canEdit } = useSession();
   const fail = useApiError();
+  const fingerprintBase = useFingerprintBase();
   const [cfg, setCfg] = useState<Config>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -431,8 +432,8 @@ tls.ja3_hash=b32309a2…`}</pre>
                   <div>
                     <div className="s-title"><ThunderboltOutlined style={{ color: '#0e8bb5', marginRight: 6 }} />{p.name}</div>
                     <div className="s-desc">{p.desc}</div>
-                    <pre className="code-block" style={{ margin: '10px 0 0', whiteSpace: 'pre-wrap' }}>{p.cmd}</pre>
-                    <Button size="small" icon={<CopyOutlined />} style={{ marginTop: 8 }} onClick={() => copy(`${window.location.origin}${p.cmd}`)}>
+                    <pre className="code-block" style={{ margin: '10px 0 0', whiteSpace: 'pre-wrap' }}>{fingerprintBase}{p.cmd}</pre>
+                    <Button size="small" icon={<CopyOutlined />} style={{ marginTop: 8 }} onClick={() => copy(`${fingerprintBase}${p.cmd}`)}>
                       复制完整 URL
                     </Button>
                   </div>

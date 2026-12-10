@@ -241,6 +241,12 @@ export const getJSON = <T,>(path: string, token: string) => api<T>(path, token);
 export const postJSON = <T,>(path: string, token: string, body: unknown) =>
   api<T>(path, token, { method: 'POST', body: JSON.stringify(body) });
 
+// patchJSON is the shared PATCH client (api-key/webhook enable toggles). Pages
+// used a raw fetch for this, which skipped the ApiError path and therefore the
+// 401 logout.
+export const patchJSON = <T,>(path: string, token: string, body: unknown) =>
+  api<T>(path, token, { method: 'PATCH', body: JSON.stringify(body) });
+
 export const deleteJSON = <T = void,>(path: string, token: string) =>
   api<T>(path, token, { method: 'DELETE' });
 

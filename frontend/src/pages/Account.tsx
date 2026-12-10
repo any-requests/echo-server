@@ -63,7 +63,7 @@ const passwordStrength = (pw: string) => {
 };
 
 const Account: React.FC = () => {
-  const { token, me, logout } = useSession();
+  const { token, me, logout, setToken } = useSession();
   const navigate = useNavigate();
   const fail = useApiError();
   const [form] = Form.useForm();
@@ -117,11 +117,14 @@ const Account: React.FC = () => {
     }
     setSaving(true);
     try {
-      await postJSON('/api/me/password', token, {
+      const res = await postJSON<{ token?: string }>('/api/me/password', token, {
         old_password: values.old_password,
         new_password: values.new_password,
       });
-      message.success('密码已更新，下次登录请使用新密码');
+      // The old token is dead now (that is the point of the change); swap in
+      // the one the server just issued instead of keeping a revoked session.
+      if (res?.token) setToken(res.token);
+      message.success('密码已更新，此前签发的令牌已全部失效');
       form.resetFields();
       setPw('');
     } catch (err) {
@@ -212,7 +215,7 @@ const Account: React.FC = () => {
               <Progress percent={lifePct} strokeColor={lifePct > 25 ? '#12b76a' : '#f04438'} size="small" format={() => `${hours}h ${minutes}m`} />
             </div>
             <p className="section-note" style={{ marginBottom: 0 }}>
-              JWT 为无状态令牌，服务端不保存会话；退出后如需立即作废，可修改密码或由管理员禁用账号。
+              JWT 为无状态令牌，服务端不保存会话；修改密码会立即作废此前签发的所有令牌，管理员禁用账号则立即拒绝该账号的一切请求。
             </p>
           </Card>
         </Col>
@@ -224,7 +227,7 @@ const Account: React.FC = () => {
               showIcon
               style={{ marginBottom: 18 }}
               message="需要验证当前密码"
-              description="新密码至少 5 个字符，使用 PBKDF2-SHA256 加盐存储。修改后已签发的令牌在过期前仍然有效。"
+              description="新密码至少 5 个字符，使用 PBKDF2-SHA256 加盐存储。修改成功后，此前签发的令牌立即失效，当前会话会拿到一枚新令牌。"
             />
             <Form form={form} layout="vertical" style={{ maxWidth: 420 }} onValuesChange={v => { if ('new_password' in v) setPw(v.new_password || ''); }}>
               <Form.Item
@@ -302,6 +305,7 @@ const Account: React.FC = () => {
           size="small"
           loading={loadingEvents}
           pagination={false}
+          scroll={{ x: 860 }}
           locale={{ emptyText: '还没有与该账号关联的审计记录' }}
           columns={[
             { title: '时间', dataIndex: 'ts', width: 180, render: (v: string) => <Text type="secondary">{fmtTime(v)}</Text> },

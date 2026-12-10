@@ -222,7 +222,14 @@ const IPLookup: React.FC = () => {
         extra={
           <Space>
             <Switch checkedChildren="绕过缓存" unCheckedChildren="用缓存" checked={noCache} onChange={setNoCache} />
-            <Button type="primary" icon={<SearchOutlined />} loading={loading} onClick={run}>
+            <Button
+              type="primary"
+              icon={<SearchOutlined />}
+              loading={loading}
+              onClick={run}
+              disabled={targets.length > 100}
+              title={targets.length > 100 ? '单次最多查询 100 个地址' : undefined}
+            >
               {isBatch ? `查询 ${targets.length} 个` : '查询'}
             </Button>
           </Space>
@@ -254,6 +261,7 @@ const IPLookup: React.FC = () => {
               <Text type="secondary">
                 {targets.length ? `已识别 ${targets.length} 个地址` : '等待输入'}
                 {targets.length > 1 ? ' · 批量模式' : ''}
+                {targets.length > 100 ? ' · 超过单次上限 100，请分批' : ''}
               </Text>
               <Space>
                 <Button icon={<CompassOutlined />} onClick={() => setInput('')}>清空</Button>

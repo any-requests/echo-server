@@ -59,6 +59,7 @@ const Dashboard: React.FC = () => {
   const [notices, setNotices] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [lastLoaded, setLastLoaded] = useState(() => new Date().toISOString());
 
   const load = async () => {
     setLoading(true);
@@ -78,6 +79,7 @@ const Dashboard: React.FC = () => {
       setMetrics(m);
       setNotices(n.items || []);
       setUnread(n.unread || 0);
+      setLastLoaded(new Date().toISOString());
     } catch (err) {
       fail(err);
     } finally {
@@ -90,7 +92,9 @@ const Dashboard: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const providers = datasets.flatMap(d => d.providers || []);
+  // Each row needs its dataset: four built-in providers all called
+  // "builtin" were indistinguishable in the service-components card.
+  const providers = datasets.flatMap(d => (d.providers || []).map(p => ({ ...p, dataset: d.name })));
   const enabledProviders = providers.filter(p => p.enabled);
   const healthyProviders = enabledProviders.filter(p => p.status === 'ok');
   const activeChain = chain.filter(p => p.enabled);
@@ -242,7 +246,9 @@ const Dashboard: React.FC = () => {
                 <div className="provider-row" key={n.id}>
                   <div style={{ minWidth: 0 }}>
                     <div className="provider-name" style={{ display: 'block' }}>
-                      <Tag color={n.level === 'warning' ? 'orange' : n.level === 'error' ? 'red' : 'blue'}>{n.level}</Tag>
+                      <Tag color={n.level === 'warning' ? 'orange' : n.level === 'error' ? 'red' : 'blue'}>
+                        {({'info': '信息', 'warning': '警告', 'error': '错误'} as Record<string, string>)[n.level] || n.level}
+                      </Tag>
                       <span>{n.title}</span>
                     </div>
                     <div className="provider-meta">{shortTime(n.ts)} · {n.source}</div>
@@ -320,10 +326,11 @@ const Dashboard: React.FC = () => {
                 <Text type="secondary">暂无 Provider</Text>
               ) : (
                 providers.slice(0, 5).map(p => (
-                  <div className="provider-row" key={`${p.name}-${p.source || ''}`}>
+                  <div className="provider-row" key={`${p.dataset}-${p.name}`}>
                     <div>
                       <div className="provider-name">
                         {p.name}
+                        <Text type="secondary" style={{ fontSize: 11, marginInlineStart: 6 }}>{p.dataset}</Text>
                         {p.builtin && <Tag style={{ marginInlineEnd: 0 }}>内置</Tag>}
                       </div>
                       <div className="provider-meta">{p.entries.toLocaleString()} 条 · 优先级 {p.priority}</div>
@@ -363,7 +370,7 @@ const Dashboard: React.FC = () => {
 
       <Text type="secondary" style={{ display: 'block', marginTop: 16, fontSize: 12 }}>
         <CloudServerOutlined /> 控制台通过 HTTP 与 HTTPS 同时提供；TLS 指纹捕获仅在 HTTPS 连接上可用。
-        {' '}最近刷新：{fmtTime(new Date().toISOString())}
+        {' '}最近刷新：{fmtTime(lastLoaded)}
       </Text>
     </>
   );

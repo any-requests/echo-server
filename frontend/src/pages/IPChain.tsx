@@ -105,10 +105,10 @@ const IPChain: React.FC = () => {
     };
   }, [chain]);
 
-  const ordered = useMemo(
-    () => [...chain].filter(p => p.enabled).sort((a, b) => a.priority - b.priority),
-    [chain],
-  );
+  // The API already returns providers in consultation order (highest
+  // priority first, built-ins last); sorting here in ascending priority
+  // displayed the chain backwards.
+  const ordered = useMemo(() => [...chain].filter(p => p.enabled), [chain]);
 
   const openCreate = () => {
     setEditing(null);
@@ -265,7 +265,7 @@ const IPChain: React.FC = () => {
         </Col>
       </Row>
 
-      <Card title="查询顺序" style={{ marginBottom: 16 }} extra={<Text type="secondary" style={{ fontSize: 12 }}>优先级数字越小越先查询</Text>}>
+      <Card title="查询顺序" style={{ marginBottom: 16 }} extra={<Text type="secondary" style={{ fontSize: 12 }}>优先级数字越大越先查询</Text>}>
         {ordered.length === 0 ? (
           <Text type="secondary">当前没有启用的 Provider，回显只会使用本地 CIDR 判定。</Text>
         ) : (

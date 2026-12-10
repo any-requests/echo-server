@@ -169,12 +169,18 @@ const Datasets: React.FC = () => {
       return;
     }
     const kind = values.kind;
+    // Editing keeps the stored enabled state: an operator can disable a
+    // provider through the API, and a page edit must not silently re-enable it.
     const body: any = {
       name: (values.name || '').trim(),
       kind,
-      enabled: true,
+      enabled: editing ? editing.enabled : true,
       priority: values.priority ?? 10,
     };
+    // The edit form does not expose the decode hint, but the stored provider
+    // may carry one (set through the API). Omitting it here reset a JSON
+    // provider to auto-detection and could make its data undecodable.
+    if (editing?.format) body.format = editing.format;
     if (kind === 'file') {
       body.path = (values.path || '').trim();
       body.refresh_min = values.refresh_min || 0;
@@ -238,6 +244,23 @@ const Datasets: React.FC = () => {
     }
   };
 
+  // Toggle one provider's enabled state. Built-ins are fixed at the engine
+  // level (the API refuses to modify them), so only custom providers get a
+  // switch; the page used to hard-code enabled:true on every save instead.
+  const toggle = async (r: Provider, enabled: boolean) => {
+    try {
+      // Send the whole provider: the list endpoint returns every config field
+      // (format included), and a hand-picked subset silently dropped the ones
+      // this call forgot — a provider with an Authorization header lost it on
+      // the next enable/disable toggle and started failing 401. Masked values
+      // ("***") mean "keep what is stored" on the server side.
+      await postJSON(`/api/datasets?dataset=${encodeURIComponent(active)}`, token, { ...r, enabled });
+      await load(true);
+    } catch (err) {
+      fail(err);
+    }
+  };
+
   const columns = [
     {
       title: '名称',
@@ -257,6 +280,19 @@ const Datasets: React.FC = () => {
     },
     { title: '优先级', dataIndex: 'priority', width: 76 },
     { title: '状态', dataIndex: 'status', width: 92, render: (_: string, r: Provider) => providerStatus(r) },
+    {
+      title: '启用',
+      width: 78,
+      render: (_: unknown, r: Provider) =>
+        r.builtin ? <Text type="secondary">固定</Text> : (
+          <Switch
+            size="small"
+            checked={r.enabled}
+            disabled={!canEdit}
+            onChange={(v: boolean) => toggle(r, v)}
+          />
+        ),
+    },
     {
       title: '条目',
       dataIndex: 'entries',
@@ -340,12 +376,14 @@ const Datasets: React.FC = () => {
         <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
           <Col xs={24} xl={13}>
             <Card size="small" title="生效顺序">
+              {/* The API returns providers in consultation order (higher
+                  priority first, built-in last); sorting ascending here
+                  showed the last one to be consulted as "first". */}
               <Steps
                 direction="vertical"
                 size="small"
                 current={-1}
-                items={[...(d.providers || [])]
-                  .sort((a, b) => a.priority - b.priority)
+                items={(d.providers || [])
                   .map(p => ({
                     title: (
                       <Space size={6}>
@@ -416,7 +454,7 @@ const Datasets: React.FC = () => {
                 dataSource={[
                   { field: 'name', desc: '数据集内唯一名称，内置项不可重名', required: '必填' },
                   { field: 'kind', desc: 'file / remote / command；创建后不可修改', required: '必填' },
-                  { field: 'priority', desc: '数字越小越优先，同优先级按加载顺序', required: '必填' },
+                  { field: 'priority', desc: '数字越大越优先，同优先级按名称顺序', required: '必填' },
                   { field: 'path', desc: '本地文件、目录或 JSON / CSV', required: 'file' },
                   { field: 'url', desc: '远程数据集地址，支持自定义请求头', required: 'remote' },
                   { field: 'command', desc: '执行命令并读取 stdout 的 JSON', required: 'command' },
@@ -563,8 +601,8 @@ const Datasets: React.FC = () => {
               ]}
             />
             <Descriptions column={1} size="small" bordered style={{ marginTop: 12 }}>
-              <Descriptions.Item label="覆盖顺序">优先级数字越小越先使用</Descriptions.Item>
-              <Descriptions.Item label="删除内置">内置 Provider 不可删除，只能停用</Descriptions.Item>
+              <Descriptions.Item label="覆盖顺序">优先级数字越大越先使用</Descriptions.Item>
+              <Descriptions.Item label="内置 Provider">固定加载、作为最后兜底，不可停用或删除；自定义 Provider 可用表格「启用」开关停用</Descriptions.Item>
               <Descriptions.Item label="敏感头">已保存的请求头返回 ***，提交 *** 保持原值</Descriptions.Item>
             </Descriptions>
           </Card>

@@ -79,9 +79,10 @@ interface Props {
   token: string;
   me: User;
   onLogout: () => void;
+  onToken: (token: string) => void;
 }
 
-const AppLayout: React.FC<Props> = ({ token, me, onLogout }) => {
+const AppLayout: React.FC<Props> = ({ token, me, onLogout, onToken }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [unread, setUnread] = useState(0);
@@ -182,7 +183,7 @@ const AppLayout: React.FC<Props> = ({ token, me, onLogout }) => {
   );
 
   const meta = PAGE_META[location.pathname] || { title: '控制台', sub: '' };
-  const ctx: SessionCtx = { token, me, canEdit: isAdmin, logout: onLogout };
+  const ctx: SessionCtx = { token, me, canEdit: isAdmin, logout: onLogout, setToken: onToken };
 
   const go = (key: string) => {
     navigate(key);

@@ -101,6 +101,14 @@ const App: React.FC<{ onDensity: (d: string) => void }> = ({ onDensity }) => {
     message.success('登录成功');
   };
 
+  // A password change issues a fresh token; keep the session without a
+  // re-login (the old token is invalid from that moment on).
+  const handleTokenSwap = (newToken: string) => {
+    if (!newToken) return;
+    setToken(newToken);
+    localStorage.setItem(TOKEN_KEY, newToken);
+  };
+
   const handleLogout = () => {
     clearSession();
     setSetupStatus(null);
@@ -206,7 +214,7 @@ const App: React.FC<{ onDensity: (d: string) => void }> = ({ onDensity }) => {
         }
       >
       <Routes>
-        <Route element={<AppLayout token={token} me={me} onLogout={handleLogout} />}>
+        <Route element={<AppLayout token={token} me={me} onLogout={handleLogout} onToken={handleTokenSwap} />}>
           <Route index element={<Dashboard />} />
           <Route path="echo" element={<EchoSettings />} />
           <Route path="ip" element={<IPIntel />} />

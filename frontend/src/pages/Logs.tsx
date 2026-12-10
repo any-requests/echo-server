@@ -33,7 +33,7 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import { MetricsSummary, QueryLog, SavedView, downloadFile, fmtTime, getJSON, postJSON } from '../api';
+import { MetricsSummary, QueryLog, SavedView, deleteJSON, downloadFile, fmtTime, getJSON, postJSON } from '../api';
 import { useApiError } from '../hooks';
 import { useSession } from '../session';
 import PageHeader from '../components/PageHeader';
@@ -82,7 +82,7 @@ const FAMILY_META: Record<string, { color: string; label: string }> = {
 };
 
 const Logs: React.FC = () => {
-  const { token, canEdit } = useSession();
+  const { token, canEdit, me } = useSession();
   const fail = useApiError();
   const navigate = useNavigate();
   const [logs, setLogs] = useState<QueryLog[]>([]);
@@ -140,7 +140,10 @@ const Logs: React.FC = () => {
 
   useEffect(() => {
     if (!auto) return;
-    const timer = window.setInterval(() => load(true), 15000);
+    // load() closes over the filters at mount; passing `filters` explicitly is
+    // what makes the poll use the current filter set (the effect re-runs when
+    // it changes) instead of re-querying the initial one every 15 s.
+    const timer = window.setInterval(() => load(true, filters), 15000);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auto, filters]);
@@ -184,9 +187,12 @@ const Logs: React.FC = () => {
     });
   };
 
+  const [activeView, setActiveView] = useState<number | undefined>(undefined);
+
   const applyView = (id: number) => {
     const v = views.find(x => x.id === id);
     if (!v) return;
+    setActiveView(id);
     try {
       const parsed = JSON.parse(v.filters || '{}') as Partial<Filters>;
       const next = { ...EMPTY, ...parsed };
@@ -199,8 +205,9 @@ const Logs: React.FC = () => {
 
   const deleteView = async (id: number) => {
     try {
-      const res = await fetch(`/api/views?id=${id}`, { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } });
-      if (!res.ok) throw new Error(await res.text());
+      // deleteJSON turns a 401 into the shared logout path; a raw fetch + Error
+      // skipped it, so an expired session left the page silently failing.
+      await deleteJSON(`/api/views?id=${id}`, token);
       await loadViews();
     } catch (err) {
       fail(err);
@@ -260,22 +267,22 @@ const Logs: React.FC = () => {
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         <Col xs={12} lg={6}>
           <Card className="stat-card" styles={{ body: { padding: 18 } }}>
-            <Statistic title={<Space size={6}><HistoryOutlined /> 记录数</Space>} value={logs.length} />
+            <Statistic title={<Space size={6}><HistoryOutlined /> 本页记录数</Space>} value={logs.length} />
           </Card>
         </Col>
         <Col xs={12} lg={6}>
           <Card className="stat-card" styles={{ body: { padding: 18 } }}>
-            <Statistic title={<Space size={6}><GlobalOutlined /> 独立 IP</Space>} value={summary.unique} />
+            <Statistic title={<Space size={6}><GlobalOutlined /> 本页独立 IP</Space>} value={summary.unique} />
           </Card>
         </Col>
         <Col xs={12} lg={6}>
           <Card className="stat-card" styles={{ body: { padding: 18 } }}>
-            <Statistic title={<Space size={6}><CloudServerOutlined /> 数据中心</Space>} value={summary.dc} valueStyle={{ color: '#d97706' }} />
+            <Statistic title={<Space size={6}><CloudServerOutlined /> 本页数据中心</Space>} value={summary.dc} valueStyle={{ color: '#d97706' }} />
           </Card>
         </Col>
         <Col xs={12} lg={6}>
           <Card className="stat-card" styles={{ body: { padding: 18 } }}>
-            <Statistic title={<Space size={6}><UserOutlined /> 住宅代理</Space>} value={summary.rp} valueStyle={{ color: '#059669' }} />
+            <Statistic title={<Space size={6}><UserOutlined /> 本页住宅代理</Space>} value={summary.rp} valueStyle={{ color: '#059669' }} />
           </Card>
         </Col>
       </Row>
@@ -370,9 +377,9 @@ const Logs: React.FC = () => {
             <Select
               placeholder="已保存视图"
               style={{ width: 180 }}
-              value={undefined}
+              value={activeView}
               onChange={applyView}
-              options={views.map(v => ({ value: v.id, label: v.name }))}
+              options={views.map(v => ({ value: v.id, label: v.username ? `${v.name} · ${v.username}` : v.name }))}
             />
           )}
           <Select
@@ -388,7 +395,7 @@ const Logs: React.FC = () => {
             <Text type="secondary" style={{ fontSize: 12 }}>已保存视图：</Text>
             {views.map(v => (
               <Tag key={v.id} closable onClose={e => { e.preventDefault(); deleteView(v.id); }} onClick={() => applyView(v.id)} style={{ cursor: 'pointer' }}>
-                {v.name}
+                {v.username && v.username !== me?.username ? `${v.name} · ${v.username}` : v.name}
               </Tag>
             ))}
           </Space>
@@ -452,7 +459,7 @@ const Logs: React.FC = () => {
         />
       </Card>
 
-      <p className="section-note">列表最多拉取 1000 条匹配记录；自动刷新每 15 秒一次。点击行可查看详情。</p>
+      <p className="section-note">列表最多拉取 1000 条匹配记录；上方统计卡只描述本页拉回的这批样本，不是全库总量。自动刷新每 15 秒一次。点击行可查看详情。</p>
 
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} xl={13}>

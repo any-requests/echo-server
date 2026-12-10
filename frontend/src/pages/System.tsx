@@ -108,7 +108,7 @@ const System: React.FC = () => {
     ['show_ja3', 'TLS JA3', '关闭后省略 JA3 字符串与哈希'],
     ['show_client', '客户端识别', '关闭后省略 client 推断结果'],
     ['show_ja4h', 'HTTP JA4H', '关闭后省略 HTTP 层指纹'],
-    ['enable_http2', 'HTTP/2 与 h2 指纹', '关闭后只协商 HTTP/1.1，不再返回 http2 指纹'],
+    ['enable_http2', 'HTTP/2 与 h2 指纹', '关闭后只协商 HTTP/1.1，不再返回 http2 指纹；需要重启服务才生效'],
     ['redact_sensitive_headers', '凭据头脱敏', '关闭后回显 Authorization / Cookie 原文，仅用于调试'],
     ['show_raw', '原始 ClientHello', '关闭后不返回 base64 / hex 原始数据'],
     ['show_body', '请求体回显', '关闭后响应中的 body 恒为空'],

@@ -42,9 +42,10 @@ import {
   SaveOutlined,
   ThunderboltOutlined,
   WarningOutlined,
+  InfoCircleOutlined,
 } from '@ant-design/icons';
-import { APIKey, AuditEntry, Config, MetricsSummary, downloadFile, fmtTime, getJSON, postJSON } from '../api';
-import { useApiError } from '../hooks';
+import { APIKey, AuditEntry, Config, MetricsSummary, SystemInfo, deleteJSON, downloadFile, fmtTime, getJSON, patchJSON, postJSON } from '../api';
+import { useApiError, useFingerprintBase } from '../hooks';
 import { useSession } from '../session';
 import PageHeader from '../components/PageHeader';
 
@@ -59,6 +60,7 @@ const randomToken = () => {
 const Security: React.FC = () => {
   const { token, canEdit, logout } = useSession();
   const fail = useApiError();
+  const fingerprintBase = useFingerprintBase();
   const [cfg, setCfg] = useState<Config>({});
   const [keys, setKeys] = useState<APIKey[]>([]);
   const [loading, setLoading] = useState(true);
@@ -70,17 +72,23 @@ const Security: React.FC = () => {
   const [newKey, setNewKey] = useState('');
   const [form] = Form.useForm();
   const [purgeDays, setPurgeDays] = useState(30);
+  // /api/system is where the deployment facts live (whether the signing key
+  // came from the environment, whether the console is on HTTPS); /api/config
+  // only carries the settings the console owns, so it never had jwt_secret_env.
+  const [sys, setSys] = useState<SystemInfo | null>(null);
 
   const load = async () => {
     setLoading(true);
     try {
-      const [c, k, a, m] = await Promise.all([
+      const [c, sysInfo, k, a, m] = await Promise.all([
         getJSON<Config>('/api/config', token),
+        getJSON<SystemInfo>('/api/system', token).catch(() => null),
         canEdit ? getJSON<APIKey[]>('/api/apikeys', token).catch(() => []) : Promise.resolve([]),
         getJSON<AuditEntry[]>('/api/audit?limit=20', token).catch(() => []),
         getJSON<MetricsSummary>('/api/metrics/summary?hours=24', token).catch(() => null),
       ]);
       setCfg(c || {});
+      setSys(sysInfo);
       setKeys(k || []);
       setEvents(a || []);
       if (m) setTraffic(m);
@@ -99,22 +107,29 @@ const Security: React.FC = () => {
         .filter(Boolean).length;
     const tokenLen = cfg.api_token && cfg.api_token !== '***' ? cfg.api_token.length : 0;
     const activeKeys = keys.filter(k => k.enabled).length;
-    const list = [
+    // Checks that depend on a value the viewer cannot see (a masked secret, the
+    // API-key list) are reported as "not visible" rather than failed: a viewer
+    // entering this page used to see a 0/9 score that was about permissions,
+    // not about the deployment. "optional" items (an IP allow-list, a retention
+    // window) are recommendations, so they do not count against the score either.
+    const unscoped = !canEdit ? 'unavailable' as const : undefined;
+    const list: { key: string; label: string; ok: boolean; hint: string; kind?: 'optional'; state?: 'unavailable' }[] = [
       { key: 'token', label: '回显接口要求凭据', ok: cfg.require_token === 'true', hint: '在「鉴权与密钥」中开启 require_token' },
-      { key: 'secret', label: '共享 Token 足够长或存在命名 Key', ok: tokenLen >= 32 || activeKeys > 0, hint: '生成 32 位以上随机 Token，或创建命名 API Key' },
+      { key: 'secret', label: '共享 Token 足够长或存在命名 Key', ok: tokenLen >= 32 || activeKeys > 0, hint: '生成 32 位以上随机 Token，或创建命名 API Key', state: unscoped },
       { key: 'rate', label: '已配置每 IP 限流', ok: Number(cfg.rate_limit_per_min || 0) > 0, hint: '设置每分钟请求上限，防止暴力探测' },
       { key: 'body', label: '已限制请求体大小', ok: Number(cfg.body_limit_kb || 0) > 0, hint: '避免超大请求体耗尽内存' },
       { key: 'register', label: '自助注册已关闭', ok: cfg.allow_registration !== 'true', hint: '公网实例建议只由管理员创建账号' },
       { key: 'headers', label: '安全响应头已开启', ok: cfg.security_headers !== 'false', hint: '保持 Permissions-Policy 等头的默认开启' },
-      { key: 'retention', label: '日志保留策略已设置', ok: Number(cfg.log_retention_days || 0) > 0, hint: '设置保留天数，避免数据库无限增长' },
-      { key: 'ip', label: 'IP 允许 / 拒绝列表已配置', ok: lineCount(cfg.ip_allowlist) + lineCount(cfg.ip_denylist) > 0, hint: '按需限制来源网段（可选）' },
-      { key: 'jwt', label: 'JWT 密钥来自环境变量', ok: cfg.jwt_secret_env === 'true', hint: '生产环境通过 ECHO_SERVER_JWT_SECRET 注入' },
+      { key: 'retention', label: '日志保留策略已设置', ok: Number(cfg.log_retention_days || 0) > 0, hint: '设置保留天数，避免数据库无限增长', kind: 'optional' },
+      { key: 'ip', label: 'IP 允许 / 拒绝列表已配置', ok: lineCount(cfg.ip_allowlist) + lineCount(cfg.ip_denylist) > 0, hint: '按需限制来源网段（可选）', kind: 'optional' },
+      { key: 'jwt', label: 'JWT 密钥来自环境变量', ok: !!sys?.jwt_secret_env, hint: '生产环境通过 ECHO_SERVER_JWT_SECRET 注入；存于 SQLite 也可，只是轮换需重启', kind: 'optional' },
     ];
     return list;
-  }, [cfg, keys]);
+  }, [cfg, keys, sys, canEdit]);
 
-  const passed = checks.filter(c => c.ok).length;
-  const score = Math.round((passed / checks.length) * 100);
+  const scorable = checks.filter(c => c.kind !== 'optional' && c.state !== 'unavailable');
+  const passed = scorable.filter(c => c.ok).length;
+  const score = scorable.length ? Math.round((passed / scorable.length) * 100) : 100;
   const ipRules = useMemo(() => {
     const count = (v?: string) => (v || '').split(/[\n,]/).map(s => s.trim()).filter(Boolean).length;
     return count(cfg.ip_allowlist) + count(cfg.ip_denylist);
@@ -137,7 +152,7 @@ const Security: React.FC = () => {
           </Card>
         </Col>
         <Col xs={12} lg={6}>
-          <Card className="stat-card"><Statistic title="检查通过" value={passed} suffix={`/ ${checks.length}`} prefix={<SafetyCertificateOutlined />} /></Card>
+          <Card className="stat-card"><Statistic title="检查通过" value={passed} suffix={`/ ${scorable.length}`} prefix={<SafetyCertificateOutlined />} /></Card>
         </Col>
         <Col xs={12} lg={6}>
           <Card className="stat-card"><Statistic title="启用中的 Key" value={activeKeys} suffix={`/ ${keys.length}`} prefix={<KeyOutlined />} /></Card>
@@ -160,16 +175,22 @@ const Security: React.FC = () => {
                   title: '状态',
                   dataIndex: 'ok',
                   width: 70,
-                  render: (ok: boolean) =>
-                    ok ? <CheckCircleFilled style={{ color: '#12b76a' }} /> : <CloseCircleFilled style={{ color: '#f04438' }} />,
+                  render: (_: boolean, r: { ok: boolean; kind?: string; state?: string }) =>
+                    r.state === 'unavailable' ? <Text type="secondary">—</Text>
+                      : r.ok ? <CheckCircleFilled style={{ color: '#12b76a' }} />
+                      : r.kind === 'optional' ? <InfoCircleOutlined style={{ color: '#98a2b3' }} />
+                      : <CloseCircleFilled style={{ color: '#f04438' }} />,
                 },
                 { title: '检查项', dataIndex: 'label' },
                 { title: '建议', dataIndex: 'hint', render: (v: string) => <Text type="secondary" style={{ fontSize: 12 }}>{v}</Text> },
                 {
                   title: '结果',
-                  dataIndex: 'ok',
-                  width: 80,
-                  render: (ok: boolean) => <Tag color={ok ? 'success' : 'error'}>{ok ? '通过' : '待处理'}</Tag>,
+                  width: 90,
+                  render: (_: boolean, r: { ok: boolean; kind?: string; state?: string }) =>
+                    r.state === 'unavailable' ? <Tag>不可见</Tag>
+                      : r.ok ? <Tag color="success">通过</Tag>
+                      : r.kind === 'optional' ? <Tag>未启用</Tag>
+                      : <Tag color="error">待处理</Tag>,
                 },
               ]}
             />
@@ -206,11 +227,11 @@ const Security: React.FC = () => {
           </Card>
 
           <Card title="待处理建议" style={{ marginTop: 16 }}>
-            {checks.filter(c => !c.ok).length === 0 ? (
+            {checks.filter(c => !c.ok && c.state !== 'unavailable').length === 0 ? (
               <Alert type="success" showIcon message="全部检查通过" description="当前配置已达到内置安全基线，建议继续保持并定期轮换凭据。" />
             ) : (
               <Space direction="vertical" size={10} style={{ width: '100%' }}>
-                {checks.filter(c => !c.ok).map(c => (
+                {checks.filter(c => !c.ok && c.state !== 'unavailable').map(c => (
                   <div key={c.key} className="setting-tile">
                     <div>
                       <div className="s-title"><WarningOutlined style={{ color: '#f79009', marginRight: 6 }} />{c.label}</div>
@@ -263,13 +284,7 @@ const Security: React.FC = () => {
 
   const toggleKey = async (k: APIKey, enabled: boolean) => {
     try {
-      await fetch('/api/apikeys', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        body: JSON.stringify({ id: k.id, enabled }),
-      }).then(async res => {
-        if (!res.ok) throw new Error(await res.text());
-      });
+      await patchJSON('/api/apikeys', token, { id: k.id, enabled });
       message.success(enabled ? 'Key 已启用' : 'Key 已停用');
       await load();
     } catch (err) {
@@ -279,12 +294,7 @@ const Security: React.FC = () => {
 
   const removeKey = async (k: APIKey) => {
     try {
-      await fetch(`/api/apikeys?id=${k.id}`, {
-        method: 'DELETE',
-        headers: { Authorization: 'Bearer ' + token },
-      }).then(async res => {
-        if (!res.ok) throw new Error(await res.text());
-      });
+      await deleteJSON(`/api/apikeys?id=${k.id}`, token);
       message.success('Key 已删除');
       await load();
     } catch (err) {
@@ -489,7 +499,7 @@ const Security: React.FC = () => {
             label: 'JWT',
             children: (
               <pre className="code-block" style={{ margin: 0 }}>{`curl -H "Authorization: Bearer <jwt>" \\
-  "${window.location.origin}/echo?format=json"`}</pre>
+  "${fingerprintBase}/echo?format=json"`}</pre>
             ),
           },
           {
@@ -497,7 +507,7 @@ const Security: React.FC = () => {
             label: 'API Key',
             children: (
               <pre className="code-block" style={{ margin: 0 }}>{`curl -H "X-API-Key: esk_xxx" \\
-  "${window.location.origin}/echo?fields=ip.country,client.name"`}</pre>
+  "${fingerprintBase}/echo?fields=ip.country,client.name"`}</pre>
             ),
           },
           {
@@ -505,10 +515,10 @@ const Security: React.FC = () => {
             label: '共享 Token',
             children: (
               <pre className="code-block" style={{ margin: 0 }}>{`# 请求头（推荐）
-curl -H "X-API-Token: <token>" "${window.location.origin}/echo"
+curl -H "X-API-Token: <token>" "${fingerprintBase}/echo"
 
 # 查询参数（会进入访问日志）
-curl "${window.location.origin}/echo?token=<token>"`}</pre>
+curl "${fingerprintBase}/echo?token=<token>"`}</pre>
             ),
           },
           {
@@ -516,7 +526,7 @@ curl "${window.location.origin}/echo?token=<token>"`}</pre>
             label: '匿名',
             children: (
               <pre className="code-block" style={{ margin: 0 }}>{`# 仅在 require_token=false 时可用
-curl "${window.location.origin}/echo?format=text"`}</pre>
+curl "${fingerprintBase}/echo?format=text"`}</pre>
             ),
           },
         ]}
@@ -754,7 +764,7 @@ curl "${window.location.origin}/echo?format=text"`}</pre>
           <Descriptions column={1} size="small" bordered>
             <Descriptions.Item label="JWT 有效期">12 小时</Descriptions.Item>
             <Descriptions.Item label="签名算法">HS256</Descriptions.Item>
-            <Descriptions.Item label="密钥来源">{cfg.jwt_secret_env ? '环境变量 ECHO_SERVER_JWT_SECRET' : 'SQLite（可在此轮换）'}</Descriptions.Item>
+            <Descriptions.Item label="密钥来源">{sys?.jwt_secret_env ? '环境变量 ECHO_SERVER_JWT_SECRET' : 'SQLite（可在此轮换）'}</Descriptions.Item>
             <Descriptions.Item label="账号校验">每次请求回查数据库，禁用/删除即时生效</Descriptions.Item>
           </Descriptions>
           <Divider />
@@ -794,12 +804,28 @@ curl "${window.location.origin}/echo?format=text"`}</pre>
             >
               下载数据库快照
             </Button>
+            <Button
+              block
+              icon={<LockOutlined />}
+              disabled={!canEdit}
+              onClick={async () => {
+                try {
+                  await downloadFile('/api/system/backup?encrypt=1', token, 'echo-server-backup.db.enc');
+                  message.success('加密备份已开始下载（需同一签名密钥才能解开）');
+                } catch (err) {
+                  fail(err);
+                }
+              }}
+            >
+              下载加密快照（AES-256-GCM）
+            </Button>
             <Button block icon={<KeyOutlined />} onClick={() => copy(`curl -H "Authorization: Bearer <jwt>" ${window.location.origin}/api/system/backup -o backup.db`)}>
               复制备份命令
             </Button>
           </Space>
           <Descriptions column={1} size="small" bordered style={{ marginTop: 12 }}>
-            <Descriptions.Item label="包含内容">账号、配置、API Key、审计、查询日志</Descriptions.Item>
+            <Descriptions.Item label="包含内容">账号（PBKDF2 哈希）、配置、API Key、审计、查询日志、明文 api_token 与 jwt_secret</Descriptions.Item>
+            <Descriptions.Item label="加密快照">`?encrypt=1` 分块 AES-256-GCM 密封，密钥由签名密钥派生；只有持有同一密钥的本实例能解开</Descriptions.Item>
             <Descriptions.Item label="不包含">环境变量、TLS 证书与外部数据源文件</Descriptions.Item>
             <Descriptions.Item label="建议频率">配置变更后 / 每日一次</Descriptions.Item>
           </Descriptions>
@@ -884,7 +910,7 @@ curl "${window.location.origin}/echo?format=text"`}</pre>
       >
         <Alert type="warning" showIcon message="这是唯一一次显示明文" description="关闭后无法再次查看，只能重新创建。" style={{ marginBottom: 14 }} />
         <pre className="code-block" style={{ whiteSpace: 'break-all' }}>{newKey}</pre>
-        <p className="section-note">调用示例：<Text code>curl -H "X-API-Key: {newKey.slice(0, 12)}…" {window.location.origin}/echo</Text></p>
+        <p className="section-note">调用示例：<Text code>curl -H "X-API-Key: {newKey.slice(0, 12)}…" {fingerprintBase}/echo</Text></p>
       </Modal>
     </>
   );

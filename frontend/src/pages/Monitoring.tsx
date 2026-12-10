@@ -96,7 +96,9 @@ const Monitoring: React.FC = () => {
   const chart = useMemo(
     () =>
       (summary?.by_hour || []).map(p => ({
-        label: p.hour.slice(11, 16),
+        // Past 24 hours the hour-of-day alone is ambiguous (the 7-day view
+        // showed 168 points all labelled like a single day).
+        label: (summary?.hours || 0) > 24 ? p.hour.slice(5, 16) : p.hour.slice(11, 16),
         value: p.count,
       })),
     [summary],

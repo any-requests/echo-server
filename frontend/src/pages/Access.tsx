@@ -28,12 +28,13 @@ import {
   KeyOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
+  SafetyOutlined,
   SaveOutlined,
   ThunderboltOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
 import { APIKey, AuditEntry, Config, fmtTime, getJSON, postJSON } from '../api';
-import { useApiError } from '../hooks';
+import { useApiError, useFingerprintBase } from '../hooks';
 import { useSession } from '../session';
 import { useNavigate } from 'react-router-dom';
 import PageHeader from '../components/PageHeader';
@@ -46,13 +47,16 @@ const randomToken = () => {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 };
 
+// Read the code paths, not just the docs: named keys fall through the same
+// middleware as a JWT but cannot hold admin privileges, and /metrics is public
+// only while metrics_public is on.
 const AUTH_MATRIX = [
   { endpoint: '/echo', anon: '仅 require_token=false', jwt: '✓', shared: '✓', key: '✓' },
-  { endpoint: '/api/*（读）', anon: '✗（setup/status 除外）', jwt: '✓', shared: '✗', key: 'viewer/admin' },
-  { endpoint: '/api/*（写）', anon: '✗', jwt: 'admin', shared: '✗', key: 'admin' },
+  { endpoint: '/api/*（读）', anon: '✗（setup/status、/api/public/* 除外）', jwt: '✓', shared: '✗', key: 'viewer/admin' },
+  { endpoint: '/api/*（写）', anon: '✗', jwt: 'admin', shared: '✗', key: 'admin 作用域' },
   { endpoint: '/ui/', anon: '登录页 / 初始化向导', jwt: '✓', shared: '✗', key: '✗' },
-  { endpoint: '/metrics', anon: '✓', jwt: '✓', shared: '✗', key: '✗' },
-  { endpoint: '/health', anon: '✓', jwt: '✓', shared: '✗', key: '✗' },
+  { endpoint: '/metrics', anon: 'metrics_public=true 时', jwt: '✓', shared: '✗', key: '✓' },
+  { endpoint: '/health', anon: '✓', jwt: '✓', shared: '✗', key: '✓' },
 ];
 
 const Access: React.FC = () => {
@@ -72,7 +76,13 @@ const Access: React.FC = () => {
       const [c, k, a] = await Promise.all([
         getJSON<Config>('/api/config', token),
         canEdit ? getJSON<APIKey[]>('/api/apikeys', token).catch(() => []) : Promise.resolve([]),
-        getJSON<AuditEntry[]>('/api/audit?action=security.&limit=8', token).catch(() => []),
+        // The "recent security events" card wants both security.* and the
+        // apikey.* actions (key create/disable/delete): filtering on
+        // "security." alone silently hid the API-key operations.
+        Promise.all([
+          getJSON<AuditEntry[]>('/api/audit?action=security.&limit=8', token).catch(() => []),
+          getJSON<AuditEntry[]>('/api/audit?action=apikey.&limit=8', token).catch(() => []),
+        ]).then(([sec, key]) => [...sec, ...key].sort((a, b) => (b.ts > a.ts ? 1 : -1)).slice(0, 8)),
       ]);
       setCfg(c || {});
       setKeys(k || []);
@@ -146,7 +156,10 @@ const Access: React.FC = () => {
     }
   };
 
-  const baseURL = `${window.location.origin}`;
+  const fingerprintBase = useFingerprintBase();
+  // This page documents the echo surface, whose fingerprint fields are only
+  // captured on the HTTPS listener.
+  const baseURL = fingerprintBase;
   const samples: Record<string, { lang: string; code: string }> = {
     curl: {
       lang: 'curl',
@@ -444,11 +457,11 @@ defer resp.Body.Close()`,
               </Descriptions>
               <Alert
                 style={{ marginTop: 12 }}
-                type="warning"
+                type="info"
                 showIcon
-                icon={<WarningOutlined />}
-                message="登录与初始化接口目前没有内置限流"
-                description="公网部署请在反向代理层增加 IP 限流与失败次数限制。"
+                icon={<SafetyOutlined />}
+                message="登录 / 初始化 / 注册接口自带失败预算"
+                description="每个来源地址 15 分钟内最多 10 次失败（同一账号）或 30 次失败（跨账号），成功登录不计入。公网部署仍建议在反向代理层叠加一层限流。"
               />
             </Card>
           </Col>

@@ -8,6 +8,8 @@ export interface SessionCtx {
   me: User;
   canEdit: boolean;
   logout: () => void;
+  /** Replace the stored token, e.g. with the fresh one a password change issues. */
+  setToken: (token: string) => void;
 }
 
 export const useSession = () => useOutletContext<SessionCtx>();

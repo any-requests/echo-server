@@ -30,7 +30,7 @@ import {
   SearchOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
-import { NotificationItem, fmtTime, getJSON, postJSON } from '../api';
+import { NotificationItem, deleteJSON, fmtTime, getJSON, postJSON } from '../api';
 import { useApiError } from '../hooks';
 import { useSession } from '../session';
 import { useNavigate } from 'react-router-dom';
@@ -65,10 +65,10 @@ const Notifications: React.FC = () => {
   const [level, setLevel] = useState('');
   const [q, setQ] = useState('');
 
-  const load = async (silent = false) => {
+  const load = async (silent = false, unreadOnly: boolean = onlyUnread) => {
     if (!silent) setLoading(true);
     try {
-      const qs = onlyUnread ? '?unread=1&limit=200' : '?limit=200';
+      const qs = unreadOnly ? '?unread=1&limit=200' : '?limit=200';
       const res = await getJSON<{ items: NotificationItem[]; unread: number }>('/api/notifications' + qs, token);
       setItems(res.items || []);
       setUnread(res.unread || 0);
@@ -86,7 +86,7 @@ const Notifications: React.FC = () => {
 
   useEffect(() => {
     if (!auto) return;
-    const t = window.setInterval(() => load(true), 30000);
+    const t = window.setInterval(() => load(true, onlyUnread), 30000);
     return () => window.clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auto, onlyUnread]);
@@ -130,11 +130,10 @@ const Notifications: React.FC = () => {
 
   const clear = async (all: boolean) => {
     try {
-      const res = await fetch(`/api/notifications${all ? '?all=1' : ''}`, {
-        method: 'DELETE',
-        headers: { Authorization: 'Bearer ' + token },
-      });
-      if (!res.ok) throw new Error(await res.text());
+      // Go through the shared client: a raw fetch + Error(text) skipped the
+      // ApiError path, so a 401 here never triggered the logout every other
+      // page does, and the toast showed a raw body instead of the message.
+      await deleteJSON(`/api/notifications${all ? '?all=1' : ''}`, token);
       message.success(all ? '通知已清空' : '已清理已读通知');
       await load();
     } catch (err) {

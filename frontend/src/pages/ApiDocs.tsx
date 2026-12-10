@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Card, Col, Input, Row, Select, Space, Table, Tag, Typography, message } from 'antd';
 import { ApiOutlined, CopyOutlined, DownloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { EndpointDoc, getJSON } from '../api';
-import { useApiError } from '../hooks';
+import { useApiError, useFingerprintBase } from '../hooks';
 import { useSession } from '../session';
 import PageHeader from '../components/PageHeader';
 
@@ -26,6 +26,7 @@ const AUTH_LABEL: Record<string, string> = {
 const ApiDocs: React.FC = () => {
   const { token } = useSession();
   const fail = useApiError();
+  const fingerprintBase = useFingerprintBase();
   const [docs, setDocs] = useState<EndpointDoc[]>([]);
   const [q, setQ] = useState('');
   const [group, setGroup] = useState('');
@@ -50,7 +51,10 @@ const ApiDocs: React.FC = () => {
   );
 
   const copyCurl = async (d: EndpointDoc) => {
-    const url = `${window.location.origin}${d.path.replace('{id}', '1')}`;
+    // Fingerprint endpoints only answer on the HTTPS listener; point the
+    // example at that port when this is the console's HTTP origin.
+    const base = d.path.includes('echo') || d.path.includes('ja4') ? fingerprintBase : window.location.origin;
+    const url = `${base}${d.path.replace('{id}', '1')}`;
     const auth = d.auth === 'admin' || d.auth === 'user' ? ' \\\n  -H "Authorization: Bearer $TOKEN"' : '';
     const cmd = `curl -X ${d.method} "${url}"${auth}`;
     try {
@@ -152,9 +156,9 @@ curl -X POST ${window.location.origin}/api/login \\
   -H "Content-Type: application/json" \\
   -d '{"username":"admin","password":"..."}'
 
-# 调用回显
+# 调用回显（TLS 指纹只在 HTTPS 端口采得到，所以示例指向 https_port）
 curl -H "Authorization: Bearer $TOKEN" \\
-  "${window.location.origin}/echo?format=json"`}</pre>
+  "${fingerprintBase}/echo?format=json"`}</pre>
           </Card>
         </Col>
         <Col xs={24} md={12}>

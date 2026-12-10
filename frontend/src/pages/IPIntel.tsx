@@ -82,9 +82,16 @@ const IPIntel: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const online = cfg.enable_online_geo !== 'false' && cfg.enable_online_geo !== '';
+  // Unset means "auto": the backend treats anything but the literal "false"
+  // as online, so an empty value must render as online too. The page used to
+  // treat "" as offline and showed "离线模式" on a fresh install that was
+  // actually querying the providers on every request.
+  const online = cfg.enable_online_geo !== 'false';
   const enabledChain = chain.filter(p => p.enabled);
   const healthyChain = enabledChain.filter(p => p.status === 'ok');
+  // A provider that is enabled but gated by the online switch is not part of
+  // the live chain; the count card must not call it "running".
+  const liveChain = online ? enabledChain.filter(p => !p.gated) : [];
 
   const localEntries = useMemo(() => {
     let n = 0;
@@ -171,7 +178,7 @@ const IPIntel: React.FC = () => {
             </Card>
           </Col>
           <Col xs={12} lg={6}>
-            <Card className="stat-card"><Statistic title="链路 Provider" value={enabledChain.length} suffix={`/ ${chain.length}`} /></Card>
+            <Card className="stat-card"><Statistic title="链路 Provider" value={liveChain.length} suffix={`/ ${chain.length}`} /></Card>
           </Col>
           <Col xs={12} lg={6}>
             <Card className="stat-card"><Statistic title="本地 CIDR 条目" value={localEntries} /></Card>

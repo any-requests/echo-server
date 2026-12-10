@@ -54,7 +54,8 @@ const PERMISSIONS = [
   { area: '修改配置 / 访问控制', admin: '✓', viewer: '✗' },
   { area: '创建 / 编辑 / 删除账号', admin: '✓', viewer: '✗' },
   { area: '签发 / 停用 API Key', admin: '✓', viewer: '✗' },
-  { area: '导出日志 / 备份数据库', admin: '✓', viewer: '✓（只读导出）' },
+  { area: '导出日志（CSV / JSON）', admin: '✓', viewer: '✓' },
+  { area: '备份 / 导出数据库', admin: '✓', viewer: '✗' },
   { area: '清空日志 / 维护模式', admin: '✓', viewer: '✗' },
 ];
 

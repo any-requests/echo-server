@@ -35,7 +35,7 @@ import {
   ThunderboltOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
-import { NotificationItem, Webhook, downloadFile, fmtTime, getJSON, postJSON } from '../api';
+import { NotificationItem, Webhook, deleteJSON, downloadFile, fmtTime, getJSON, patchJSON, postJSON } from '../api';
 import { useApiError } from '../hooks';
 import { useSession } from '../session';
 import PageHeader from '../components/PageHeader';
@@ -119,13 +119,7 @@ const Integrations: React.FC = () => {
 
   const toggle = async (h: Webhook, enabled: boolean) => {
     try {
-      await fetch('/api/webhooks', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        body: JSON.stringify({ id: h.id, enabled }),
-      }).then(async res => {
-        if (!res.ok) throw new Error(await res.text());
-      });
+      await patchJSON('/api/webhooks', token, { id: h.id, enabled });
       await load();
     } catch (err) {
       fail(err);
@@ -134,9 +128,7 @@ const Integrations: React.FC = () => {
 
   const remove = async (h: Webhook) => {
     try {
-      await fetch(`/api/webhooks?id=${h.id}`, { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } }).then(async res => {
-        if (!res.ok) throw new Error(await res.text());
-      });
+      await deleteJSON(`/api/webhooks?id=${h.id}`, token);
       message.success('Webhook 已删除');
       await load();
     } catch (err) {
