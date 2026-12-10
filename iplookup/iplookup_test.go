@@ -347,11 +347,16 @@ func TestInitSkipsBadConfig(t *testing.T) {
 
 func TestMaskInherit(t *testing.T) {
 	old := map[string]string{"Authorization": "Bearer real", "X-Key": "k"}
-	got := maskInherit(map[string]string{"Authorization": MaskedSecret, "X-Key": "new"}, old)
+	got := maskInherit(map[string]string{"Authorization": MaskedSecret, "X-Key": "new"}, old, true)
 	if got["Authorization"] != "Bearer real" || got["X-Key"] != "new" {
 		t.Fatalf("maskInherit = %+v", got)
 	}
-	if got := maskInherit(map[string]string{"Authorization": MaskedSecret}, nil); len(got) != 0 {
+	// A different origin must not inherit the stored secret: the operator has
+	// to retype it, so the old token never ships to the new host.
+	if got := maskInherit(map[string]string{"Authorization": MaskedSecret}, old, false); len(got) != 0 {
+		t.Fatalf("a different origin inherited the stored secret, got %+v", got)
+	}
+	if got := maskInherit(map[string]string{"Authorization": MaskedSecret}, nil, true); len(got) != 0 {
 		t.Fatalf("mask without a stored value should drop the header, got %+v", got)
 	}
 }
@@ -396,3 +401,99 @@ type atomicValue struct {
 
 func (a *atomicValue) set(v string) { a.mu.Lock(); a.v = v; a.mu.Unlock() }
 func (a *atomicValue) get() string  { a.mu.Lock(); defer a.mu.Unlock(); return a.v }
+
+// Status is readable by viewer accounts, so a provider whose credential lives
+// in the query string or in a command template must not come back raw.
+func TestStatusMasksQueryCredentialsAndCommand(t *testing.T) {
+	m := New(Options{})
+	if _, err := m.Upsert(Config{
+		Name: "q", Kind: KindHTTP, Enabled: true, Priority: 50,
+		URL: "https://api.example.com/lookup?ip={ip}&apikey=QUERY-SECRET-123",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Upsert(Config{
+		Name: "cmd", Kind: KindCommand, Enabled: true, Priority: 40,
+		Command: `curl -H "Authorization: Bearer CMD-SECRET-456" 'https://x/?ip={ip}'`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range m.List() {
+		switch st.Name {
+		case "q":
+			if strings.Contains(st.URL, "QUERY-SECRET-123") {
+				t.Fatalf("query credential leaked in status URL: %q", st.URL)
+			}
+			if !strings.Contains(st.URL, "***") {
+				t.Fatalf("status URL is not masked at all: %q", st.URL)
+			}
+		case "cmd":
+			if strings.Contains(st.Command, "CMD-SECRET-456") {
+				t.Fatalf("command credential leaked in status: %q", st.Command)
+			}
+		}
+	}
+}
+
+// A transport failure's error text carries the full URL; Go strips only the
+// password, so a query token or a username-only userinfo would reach viewers.
+func TestLastErrorScrubsURLCredentials(t *testing.T) {
+	got := maskErrorText(`Get "https://api.example.com/x?token=SECRET-TOKEN&ip=1.2.3.4": dial tcp: connection refused`)
+	if strings.Contains(got, "SECRET-TOKEN") {
+		t.Fatalf("query token survived in the error text: %q", got)
+	}
+	got = maskErrorText(`Post "https://USER-TOKEN@api.example.com/x": dial tcp: timeout`)
+	if strings.Contains(got, "USER-TOKEN") {
+		t.Fatalf("userinfo survived in the error text: %q", got)
+	}
+	if !strings.Contains(got, "api.example.com") {
+		t.Fatalf("host was lost, the operator cannot diagnose anything: %q", got)
+	}
+}
+
+// The console lists providers masked and then POSTs the status back to toggle
+// enabled. Without a "*** means keep" contract on the URL, that round-trip
+// replaced the stored userinfo and query token with "***" (and persisted it).
+func TestMaskedURLRoundTripKeepsStoredCredentials(t *testing.T) {
+	m := New(Options{})
+	if _, err := m.Upsert(Config{
+		Name: "keep", Kind: KindHTTP, Enabled: true, Priority: 50,
+		URL: "https://user:sekret@api.example.com/x?ip={ip}&apikey=TOPSECRET",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var st Status
+	for _, s := range m.List() {
+		if s.Name == "keep" {
+			st = s
+		}
+	}
+	// Exactly what the console sends: the masked status, with enabled flipped.
+	if _, err := m.Upsert(Config{Name: "keep", Kind: KindHTTP, Enabled: false, Priority: 50, URL: st.URL}); err != nil {
+		t.Fatalf("round trip refused: %v", err)
+	}
+	m.mu.RLock()
+	stored := m.entries["keep"].cfg.URL
+	m.mu.RUnlock()
+	if strings.Contains(stored, "***") || !strings.Contains(stored, "sekret") || !strings.Contains(stored, "TOPSECRET") {
+		t.Fatalf("the round trip overwrote the stored credentials: %q", stored)
+	}
+	if strings.Contains(stored, "%7Bip%7D") {
+		t.Fatalf("the {ip} template was escaped: %q", stored)
+	}
+
+	// Repointing at another host while leaving the mask in place must not
+	// inherit the stored credential.
+	if _, err := m.Upsert(Config{
+		Name: "keep", Kind: KindHTTP, Enabled: true, Priority: 50,
+		URL: "https://***@other.example.com/x?ip={ip}&apikey=***",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.RLock()
+	repointed := m.entries["keep"].cfg.URL
+	m.mu.RUnlock()
+	if strings.Contains(repointed, "sekret") || strings.Contains(repointed, "TOPSECRET") {
+		t.Fatalf("the stored credential was shipped to another origin: %q", repointed)
+	}
+}

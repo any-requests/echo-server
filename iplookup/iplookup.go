@@ -187,7 +187,7 @@ func (e *entry) record(ms float64, err error, ok bool) {
 	e.totalMs += ms
 	if err != nil {
 		e.failures++
-		e.lastErr = err.Error()
+		e.lastErr = maskErrorText(err.Error())
 		return
 	}
 	if ok {
@@ -290,7 +290,17 @@ func (m *Manager) upsert(cfg Config, save bool) (Status, error) {
 	if cfg.Name == "" {
 		return Status{}, errors.New("name is required")
 	}
-	cfg.Headers = maskInherit(cfg.Headers, m.existingHeaders(cfg.Name))
+	// A masked credential may only be inherited while the credential would go
+	// to the same origin: repointing the URL at another host and leaving "***"
+	// in place must not ship the stored token to that host.
+	oldCfg := m.existingConfig(cfg.Name)
+	same := sameOrigin(oldCfg.URL, cfg.URL)
+	cfg.Headers = maskInherit(cfg.Headers, oldCfg.Headers, same)
+	// The URL gets the same "*** means keep what is stored" contract the
+	// headers have. Without it, a status round-trip (list -> toggle enabled ->
+	// POST) wrote the masked URL back as the real one, silently replacing the
+	// operator's userinfo/query token with "***".
+	cfg.URL = maskInheritURL(cfg.URL, oldCfg.URL, same)
 
 	m.mu.Lock()
 	e := m.entries[cfg.Name]
@@ -430,18 +440,30 @@ func (m *Manager) statusLocked(e *entry) Status {
 		LastError: lastErr,
 	}
 	st.Headers = maskHeaders(e.cfg.Headers)
-	// Request headers are masked above; the URL can also carry credentials as
-	// userinfo (https://user:token@host/path...). Report the presence, never
-	// the value — the same contract the dataset engine's status uses — or every
-	// user who can list providers reads the token.
-	if u, err := url.Parse(e.cfg.URL); err == nil && u.User != nil {
-		u.User = nil
-		raw := u.String()
-		if i := strings.Index(raw, "://"); i >= 0 {
-			raw = raw[:i+3] + MaskedSecret + "@" + raw[i+3:]
+	// The URL can carry credentials as userinfo (https://user:token@host/path)
+	// or as query values (https://api.example.com/?token=...). Status is
+	// readable by every signed-in account, so report presence only — the same
+	// contract the dataset engine's status uses.
+	st.URL = MaskedURL(e.cfg.URL)
+	// The command kind embeds the same kind of credential: a shell template
+	// commonly carries "Authorization: Bearer <token>" or an API key in a curl
+	// line. Params likewise exist so a driver's token can live there.
+	if e.cfg.Kind == KindCommand {
+		if strings.TrimSpace(e.cfg.Command) != "" {
+			st.Command = MaskedSecret
 		}
-		st.URL = raw
 	}
+	if len(e.cfg.Params) > 0 {
+		masked := make(map[string]string, len(e.cfg.Params))
+		for k := range e.cfg.Params {
+			masked[k] = MaskedSecret
+		}
+		st.Params = masked
+	}
+	// A transport error string is a *url.Error carrying the full URL, and
+	// Go's stripping removes only the password — query tokens and a
+	// username-only userinfo survive. Scrub it before it reaches any viewer.
+	st.LastError = maskErrorText(lastErr)
 	gated := m.opts.Gate != nil && !m.opts.Gate(e.cfg)
 	st.Gated = gated
 	switch {
@@ -839,14 +861,16 @@ func maskHeaders(h map[string]string) map[string]string {
 
 // maskInherit replaces masked values with the stored ones, so editing a
 // provider without retyping a token does not overwrite it.
-func maskInherit(newHeaders, old map[string]string) map[string]string {
+func maskInherit(newHeaders, old map[string]string, sameOrigin bool) map[string]string {
 	if len(newHeaders) == 0 {
 		return nil
 	}
 	out := make(map[string]string, len(newHeaders))
 	for k, v := range newHeaders {
 		if v == MaskedSecret {
-			if old != nil {
+			// Only the same origin may reuse the stored secret; a new host
+			// requires an explicit re-entry.
+			if sameOrigin && old != nil {
 				if prev, ok := old[k]; ok && prev != MaskedSecret {
 					out[k] = prev
 					continue
@@ -859,6 +883,189 @@ func maskInherit(newHeaders, old map[string]string) map[string]string {
 	return out
 }
 
+// maskInheritURL applies the same "*** means keep the stored value" contract to
+// a provider URL that maskInherit gives headers. The console round-trips a
+// provider's status (whose URL is masked) through a toggle, so without this a
+// single enable/disable overwrites the stored userinfo or query token with
+// "***". The inheritance is origin-bound: a URL repointed at another host
+// requires the credential to be re-entered, so the stored one never ships there.
+func maskInheritURL(newURL, oldURL string, sameOrigin bool) string {
+	if !strings.Contains(newURL, MaskedSecret) || strings.TrimSpace(oldURL) == "" {
+		return newURL
+	}
+	if !sameOrigin {
+		return newURL
+	}
+	newParsed, err := url.Parse(newURL)
+	if err != nil {
+		return newURL
+	}
+	oldParsed, err := url.Parse(oldURL)
+	if err != nil {
+		return newURL
+	}
+	changed := false
+	// Userinfo: MaskedURL splices a literal "***@" after url.String(), so a
+	// round-tripped URL does not parse cleanly — url.Parse rejects "***" as a
+	// userinfo value and leaves harmless percent-encoded garbage instead. The
+	// marker is therefore matched on the raw string, not on parsed User.
+	hadMaskedUserinfo := strings.Contains(newURL, "://"+MaskedSecret+"@") ||
+		strings.Contains(newURL, "://%2A%2A%2A@") ||
+		(strings.Contains(newURL, "://") && strings.HasPrefix(newParsed.User.String(), MaskedSecret))
+	if hadMaskedUserinfo && oldParsed.User != nil {
+		changed = true
+	}
+	// Query values: each credential-named parameter may carry the mask.
+	q := newParsed.Query()
+	oldQ := oldParsed.Query()
+	for k, vals := range q {
+		if !secretQueryKeys[strings.ToLower(k)] {
+			continue
+		}
+		oldVals, ok := oldQ[k]
+		if !ok {
+			continue
+		}
+		for i, v := range vals {
+			if v != MaskedSecret {
+				continue
+			}
+			if i < len(oldVals) {
+				vals[i] = oldVals[i]
+				changed = true
+			}
+		}
+		q[k] = vals
+	}
+	if !changed {
+		return newURL
+	}
+	// Build the URL by hand so the mask never reaches url.String()'s
+	// percent-encoder: encode only the query after the stored values are
+	// restored, and splice the stored userinfo back literally.
+	userinfo := ""
+	if hadMaskedUserinfo && oldParsed.User != nil {
+		userinfo = oldParsed.User.String() + "@"
+	}
+	userEscaped := ""
+	if hadMaskedUserinfo && userinfo == "" {
+		userEscaped = MaskedSecret + "@"
+	}
+	rest := &url.URL{Scheme: newParsed.Scheme, Host: newParsed.Host, Path: newParsed.Path}
+	raw := rest.String()
+	if i := strings.Index(raw, "://"); i >= 0 {
+		prefix := raw[:i+3] + userinfo + userEscaped
+		raw = prefix + raw[i+3:]
+	}
+	if rawQ := q.Encode(); rawQ != "" {
+		raw += "?" + rawQ
+	}
+	// url.String() escapes the {ip} template and the mask; restore both so the
+	// stored spelling and the operator's template survive.
+	raw = strings.ReplaceAll(raw, "%7Bip%7D", "{ip}")
+	raw = strings.ReplaceAll(raw, "%7Bip_raw%7D", "{ip_raw}")
+	return raw
+}
+
+// existingConfig returns a provider's stored config (zero value when absent).
+func (m *Manager) existingConfig(name string) Config {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if e := m.entries[name]; e != nil {
+		return e.cfg
+	}
+	return Config{}
+}
+
+// sameOrigin reports whether two URL templates share scheme, host and port,
+// i.e. whether a credential entered for one is safe to send to the other. An
+// unparsable or empty URL never counts as the same origin.
+func sameOrigin(a, b string) bool {
+	if strings.TrimSpace(a) == "" || strings.TrimSpace(b) == "" {
+		return false
+	}
+	ua, err := url.Parse(strings.ReplaceAll(a, "{ip}", "1.2.3.4"))
+	if err != nil {
+		return false
+	}
+	ub, err := url.Parse(strings.ReplaceAll(b, "{ip}", "1.2.3.4"))
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Host, ub.Host)
+}
+
 func round1(f float64) float64 {
 	return float64(int(f*10+0.5)) / 10
+}
+
+// secretQueryKeys are the query parameter names whose values are credentials in
+// a provider URL. Masking them keeps a status response from handing a token to
+// a viewer while leaving the rest of the URL readable for troubleshooting.
+var secretQueryKeys = map[string]bool{
+	"token": true, "access_token": true, "apikey": true, "api_key": true,
+	"key": true, "secret": true, "auth": true, "password": true, "sig": true,
+	"signature": true, "subscription-key": true, "x-api-key": true,
+}
+
+// MaskedURL reports a provider URL with credentials replaced: userinfo
+// becomes "***@" and a credential-named query value becomes "***". An
+// unparsable URL is hidden entirely rather than echoed raw.
+func MaskedURL(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return MaskedSecret
+	}
+	hadUser := u.User != nil
+	u.User = nil
+	q := u.Query()
+	for k := range q {
+		if secretQueryKeys[strings.ToLower(k)] {
+			q.Set(k, MaskedSecret)
+		}
+	}
+	// Replace the masked value literally: q.Encode() would return the
+	// percent-encoded %2A%2A%2A, which no client reads as the mask.
+	u.RawQuery = strings.ReplaceAll(q.Encode(), "%2A%2A%2A", MaskedSecret)
+	s := u.String()
+	// url.String() escapes a literal {ip} template placeholder as %7Bip%7D;
+	// restore the placeholder so the operator sees the template they wrote.
+	s = strings.ReplaceAll(s, "%7Bip%7D", "{ip}")
+	s = strings.ReplaceAll(s, "%7Bip_raw%7D", "{ip_raw}")
+	// url.String() percent-encodes a literal "***" in userinfo; splice it in
+	// after building the rest of the URL.
+	if hadUser {
+		if i := strings.Index(s, "://"); i >= 0 {
+			s = s[:i+3] + MaskedSecret + "@" + s[i+3:]
+		}
+	}
+	return s
+}
+
+// maskErrorText removes URL credentials from an error string. The *url.Error
+// Go produces keeps the username and the query string; both may be secrets.
+func maskErrorText(msg string) string {
+	if msg == "" {
+		return msg
+	}
+	// Find the URL inside the message ("Get \"https://...\": dial tcp ...").
+	start := strings.Index(msg, "://")
+	if start < 0 {
+		return msg
+	}
+	// Walk back to the scheme start, then forward to the first quote, space or
+	// control character.
+	from := start - 4
+	for from > 0 && msg[from-1] != '"' && msg[from-1] != ' ' && msg[from-1] != '(' {
+		from--
+	}
+	to := start
+	for to < len(msg) && msg[to] != '"' && msg[to] != ' ' && msg[to] != '\n' && msg[to] != '\t' {
+		to++
+	}
+	raw := msg[from:to]
+	return msg[:from] + MaskedURL(raw) + msg[to:]
 }
