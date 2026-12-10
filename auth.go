@@ -75,9 +75,17 @@ type Claims struct {
 
 // generateTokenFor creates a signed JWT for the given user (12h expiry).
 func generateTokenFor(u *User) (string, error) {
+	return generateTokenForRole(u, u.Role)
+}
+
+// generateTokenForRole issues a token carrying the role resolved by the caller.
+// A password change compares the token's IssuedAt against the account's
+// password_changed_at, so the "changing the password ends every other session"
+// promise in the console holds.
+func generateTokenForRole(u *User, role string) (string, error) {
 	claims := &Claims{
 		Username: u.Username,
-		Role:     u.Role,
+		Role:     role,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   u.Username,
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(12 * time.Hour)),
@@ -120,7 +128,34 @@ func authenticatedUser(r *http.Request) (*User, bool) {
 	if err != nil || u.Disabled {
 		return nil, false
 	}
+	// A password change (by the owner or an admin reset) invalidates every
+	// token issued before the change itself; a token minted in the same
+	// instant still works, so the client that made the change keeps its session
+	// (the rotate handlers issue a fresh token right after). Rejecting the
+	// token outright - rather than falling back to the API-key check - also
+	// stops a stale token from riding an X-API-Key header on the same request.
+	if !tokenIssuedAfterPasswordChange(claims, u) {
+		return nil, false
+	}
 	return u, true
+}
+
+// tokenIssuedAfterPasswordChange reports whether a JWT was issued in the same
+// second as, or after, the account's last password change. The comparison is
+// truncated to seconds because the change timestamp is RFC3339 with no
+// sub-second part: a token minted microseconds before a change in the same
+// second would otherwise be rejected even though the client had just logged in.
+// Accounts created before the timestamp existed have an empty value and accept
+// every token.
+func tokenIssuedAfterPasswordChange(claims *Claims, u *User) bool {
+	if u == nil || u.PasswordChangedAt == "" || claims == nil || claims.IssuedAt == nil {
+		return true
+	}
+	changed, err := time.Parse(time.RFC3339, u.PasswordChangedAt)
+	if err != nil {
+		return true
+	}
+	return !claims.IssuedAt.Time.Truncate(time.Second).Before(changed)
 }
 
 // authMiddleware protects admin routes with JWT (Authorization: Bearer <jwt>),
@@ -138,6 +173,9 @@ func authMiddleware(next http.HandlerFunc) http.HandlerFunc {
 
 // adminMiddleware additionally requires the admin role. The role is read from
 // SQLite, not from the token, so demoting a user takes effect immediately.
+// A named API key carries its own scope; an admin-scoped key is an admin
+// credential by design (that is what the scope field promises automation
+// clients), while a viewer-scoped key is refused here exactly like a viewer.
 func adminMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		if u := currentUser(r); u == nil || u.Role != RoleAdmin {

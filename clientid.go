@@ -73,7 +73,7 @@ type ClientInfo struct {
 	Matches        []string          `json:"matches,omitempty"`         // human-readable evidence
 	Candidates     []ClientCandidate `json:"candidates,omitempty"`      // other clients seen with this fingerprint
 	DBObservations uint64            `json:"db_observations,omitempty"` // JA4DB observation count behind the match
-	Spoofed        bool              `json:"spoofed,omitempty"`         // UA and TLS disagree
+	Spoofed        bool              `json:"spoofed"`                   // UA and TLS disagree; always present so "not spoofed" is distinguishable from "not evaluated"
 	Notes          []string          `json:"notes,omitempty"`           // caveats (version drift, etc.)
 	HeaderSet      string            `json:"header_set_hash,omitempty"` // hash of which headers were present
 	// OS and Library are context observed alongside the fingerprint: "Chrome on
@@ -209,10 +209,18 @@ func matchTLS(ch *ClientHelloInfo) clientID {
 		}
 	}
 	for _, g := range ch.SupportedGroups {
-		if g >= 256 && g <= 260 { // FFDHE groups: Java's TLS stack
-			return clientID{names: []string{"java"}, family: "runtime", version: "?", conf: 0.6,
-				evidence: append(ev, "FFDHE groups + Java extension set"),
-				source:   "ja4_heuristic"}
+		if g >= 256 && g <= 260 {
+			// FFDHE groups are not Java-specific: OpenSSL (and therefore every
+			// Python/curl/wget client built on it) advertises 0x0100-0x0104 by
+			// default. Only name Java when the rest of the hello agrees: a
+			// single TLS 1.3 key share (Java sends one), no ALPN, and a short
+			// extension set. An OpenSSL client offers 10+ extensions and
+			// usually more than one key share, so it must fall through.
+			if len(ch.Extensions) <= 8 && len(ch.KeyShareGroups) <= 1 && len(ch.ALPN) == 0 {
+				return clientID{names: []string{"java"}, family: "runtime", version: "?", conf: 0.6,
+					evidence: append(ev, "FFDHE groups + Java-like extension set (no ALPN, one key share)"),
+					source:   "ja4_heuristic"}
+			}
 		}
 	}
 	if len(ch.Extensions) == 9 && !grease && !h2 && containsAll16(ch.Extensions, []uint16{0x000b, 0x000a, 0x0023, 0x0016, 0x0017, 0x000d, 0x002b, 0x002d, 0x0033}) {

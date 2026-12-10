@@ -83,13 +83,32 @@ func ja4hFromParts(method, proto string, h http.Header) string {
 		twoDigits(len(names)) + lang + "_" + headerHash + "_" + fieldHash + "_" + valueHash
 }
 
-// ja4hMethod returns the first two letters of the lowercased method.
+// ja4hMethodCodes is the method → two-character code table from the FoxIO
+// reference implementation (wireshark/source/packet-ja4.c). Taking the first
+// two letters of the method is wrong for the WebDAV / WebSocket methods:
+// MKCOL is "ml" (not "mk"), PROPFIND "pf" (not "pr"), PROPPATCH "pp", COPY
+// "cy", M-SEARCH "ms", CONNECT "co", UNLINK "ui", UNLOCK "uo".
+var ja4hMethodCodes = map[string]string{
+	"ACL": "ac", "BASELINE-CONTROL": "ba", "BIND": "bi", "CHECKIN": "cn",
+	"CHECKOUT": "ct", "CONNECT": "co", "COPY": "cy", "DELETE": "de",
+	"GET": "ge", "HEAD": "he", "LABEL": "la", "LINK": "li", "LOCK": "lo",
+	"MERGE": "me", "MKACTIVITY": "ma", "MKCALENDAR": "mc", "MKCOL": "ml",
+	"MKREDIRECTREF": "mr", "MKWORKSPACE": "mw", "MOVE": "mo", "M-SEARCH": "ms",
+	"NOTIFY": "no", "OPTIONS": "op", "PATCH": "pa", "POST": "po",
+	"PRI": "pr", "PROPFIND": "pf", "PROPPATCH": "pp", "PURGE": "pr",
+	"PUT": "pu", "REBIND": "rb", "REPORT": "rp", "SEARCH": "se",
+	"SUBSCRIBE": "su", "TRACE": "tr", "UNBIND": "ub", "UNCHECKOUT": "uc",
+	"UNLINK": "ui", "UNLOCK": "uo", "UNSUBSCRIBE": "un", "UPDATE": "up",
+	"UPDATEREDIRECTREF": "ur", "VERSION-CONTROL": "ve",
+}
+
+// ja4hMethod returns the spec's two-character method code. An unknown method
+// is "00", matching the reference implementation's fallback.
 func ja4hMethod(method string) string {
-	m := strings.ToLower(strings.TrimSpace(method))
-	if len(m) < 2 {
-		return m + strings.Repeat("x", 2-len(m))
+	if code, ok := ja4hMethodCodes[strings.ToUpper(strings.TrimSpace(method))]; ok {
+		return code
 	}
-	return m[:2]
+	return "00"
 }
 
 // ja4hVersion maps an HTTP proto to the spec's two digits.
@@ -116,23 +135,41 @@ func ja4hVersion(proto string) string {
 	return "11"
 }
 
-// ja4hLanguage keeps 4 characters of the first language tag, dashes removed
-// and the quality value cut off, zero padded ("da" → "da00", "en-US" → "enus").
+// ja4hLanguage keeps 4 characters of the first language tag. Dashes and
+// whitespace are dropped; an alphabetic character is lowercased, and any
+// other character (a digit, "_", ":") is written as its two lowercase hex
+// bytes — the rule the reference decoder uses ("en-US" → "enus", a tag with
+// a digit still produces 4 predictable characters). The result is truncated
+// or zero-padded to exactly 4.
 func ja4hLanguage(v string) string {
-	v = strings.ToLower(strings.TrimSpace(v))
-	v = strings.ReplaceAll(v, "-", "")
-	if i := strings.IndexByte(v, ','); i >= 0 {
-		v = v[:i]
+	var sb strings.Builder
+	for _, r := range v {
+		if sb.Len() >= 4 {
+			break
+		}
+		if r == ',' || r == ';' {
+			break
+		}
+		if r == '-' || r == ' ' || r == '\t' || r == '\n' || r == '\r' {
+			continue
+		}
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			sb.WriteByte(byte(r | 0x20))
+			continue
+		}
+		// Non-alpha: two hex digits of the byte's high and low nibbles.
+		b := byte(r)
+		sb.WriteByte(hexNibble[b>>4])
+		sb.WriteByte(hexNibble[b&0xF])
 	}
-	if i := strings.IndexByte(v, ';'); i >= 0 {
-		v = v[:i]
+	lang := sb.String()
+	if len(lang) > 4 {
+		lang = lang[:4]
 	}
-	v = strings.TrimSpace(v)
-	if len(v) > 4 {
-		v = v[:4]
-	}
-	return v + strings.Repeat("0", 4-len(v))
+	return lang + strings.Repeat("0", 4-len(lang))
 }
+
+const hexNibble = "0123456789abcdef"
 
 // ja4hCookies hashes the cookie field names and the name=value pairs. Both are
 // sorted by name; pairs missing '=' keep an empty value.

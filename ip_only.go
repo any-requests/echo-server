@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -58,14 +59,36 @@ func ipOnlyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.EqualFold(format, "text") || strings.EqualFold(format, "plain") {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		// One Write, no builder: the address is validated (no quotes or
-		// backslashes possible in an IP literal), so the JSON body is safe too.
-		_, _ = w.Write([]byte(ip + "\n"))
+		// A real address cannot contain a newline; clip anything that could,
+		// because a hostile RemoteAddr must not inject response lines.
+		_, _ = w.Write([]byte(sanitizePlainValue(ip) + "\n"))
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_, _ = w.Write([]byte(`{"ip":"` + ip + `"}`))
+	_, _ = w.Write([]byte(`{"ip":` + jsonString(ip) + `}`))
+}
+
+// sanitizePlainValue strips characters that could inject extra lines into a
+// plain-text response. An IP literal never contains them; a fallback
+// RemoteAddr (anything that failed to split as host:port) might.
+func sanitizePlainValue(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case '\r', '\n', '\x00':
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// jsonString encodes s as a JSON string literal using the same escaping rules
+// as encoding/json (quotes, backslashes, control characters and invalid
+// UTF-8 handled by Marshal). The caller builds the body by hand for
+// allocation reasons, so the value still has to be encoded properly.
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }
 
 // ipOnlyMetricsLine renders the fast-path counter for the Prometheus output.

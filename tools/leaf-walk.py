@@ -34,6 +34,10 @@ PUBLIC = {
     "/", "/echo", "/ip", "/health", "/metrics", "/ui/", "/api/", "/api/",
     "/api/setup/status", "/api/setup", "/api/register", "/api/login",
     "/api/password/redeem", "/api/openapi.json",
+    # The login/first-run screens show the repository link without a session;
+    # the handler deliberately answers without a credential (it returns the
+    # repo URL only, never the cached star count).
+    "/api/public/github",
 }
 
 # Routes whose auth class is "admin only": a viewer credential must not reach

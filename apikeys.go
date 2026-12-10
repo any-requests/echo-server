@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/any-requests/echo-server/safeurl"
@@ -88,7 +89,9 @@ func apiKeyUser(r *http.Request) (*User, bool) {
 	if scope == RoleAdmin {
 		role = RoleAdmin
 	}
-	return &User{ID: id, Username: "key:" + name, Role: role}, true
+	// A key authenticates as itself, never as an account whose password it
+	// could not know; the password-change timestamp is irrelevant here.
+	return &User{ID: id, Username: "key:" + name, Role: role, PasswordChangedAt: ""}, true
 }
 
 // apiKeysHandler lists, creates and revokes named API keys (admin only).
@@ -171,11 +174,24 @@ func apiKeysHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
+		// Report an unknown id instead of a silent 200: an id the console
+		// listed can have just been deleted elsewhere, and "ok" there made the
+		// operator believe the key was toggled.
+		var existed int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM api_keys WHERE id = ?`, req.ID).Scan(&existed); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if existed == 0 {
+			http.Error(w, "no such api key", http.StatusNotFound)
+			return
+		}
 		_, err := db.Exec(`UPDATE api_keys SET enabled = ? WHERE id = ?`, boolInt(req.Enabled), req.ID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		RecordAudit(r, "apikey.update", fmt.Sprintf("id=%d", req.ID), "enabled="+strconv.FormatBool(req.Enabled))
 		writeJSON(w, map[string]string{"status": "ok"})
 	case http.MethodDelete:
 		id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
@@ -184,7 +200,12 @@ func apiKeysHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var name string
-		_ = db.QueryRow(`SELECT name FROM api_keys WHERE id = ?`, id).Scan(&name)
+		if err := db.QueryRow(`SELECT name FROM api_keys WHERE id = ?`, id).Scan(&name); err != nil {
+			// A delete of an id that does not exist used to answer 204 and write
+			// an empty-name audit row, as if a key had been revoked.
+			http.Error(w, "no such api key", http.StatusNotFound)
+			return
+		}
 		if _, err := db.Exec(`DELETE FROM api_keys WHERE id = ?`, id); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -291,11 +312,18 @@ func webhookHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		_, err := db.Exec(`UPDATE webhooks SET enabled = ? WHERE id = ?`, boolInt(req.Enabled), req.ID)
-		if err != nil {
+		var name string
+		if err := db.QueryRow(`SELECT name FROM webhooks WHERE id = ?`, req.ID).Scan(&name); err != nil {
+			http.Error(w, "no such webhook", http.StatusNotFound)
+			return
+		}
+		if _, err := db.Exec(`UPDATE webhooks SET enabled = ? WHERE id = ?`, boolInt(req.Enabled), req.ID); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		// The audit dictionary lists webhook.update; the toggle used to change
+		// state without leaving a trail.
+		RecordAudit(r, "webhook.update", name, "enabled="+strconv.FormatBool(req.Enabled))
 		writeJSON(w, map[string]string{"status": "ok"})
 	case http.MethodDelete:
 		id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
@@ -303,10 +331,16 @@ func webhookHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "id is required", http.StatusBadRequest)
 			return
 		}
+		var name string
+		if err := db.QueryRow(`SELECT name FROM webhooks WHERE id = ?`, id).Scan(&name); err != nil {
+			http.Error(w, "no such webhook", http.StatusNotFound)
+			return
+		}
 		if _, err := db.Exec(`DELETE FROM webhooks WHERE id = ?`, id); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		RecordAudit(r, "webhook.delete", name, "")
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -345,11 +379,14 @@ func webhookTestHandler(w http.ResponseWriter, r *http.Request) {
 	// webhook list keeps showing the previous event's status, or a blank one,
 	// right after the operator pressed "test" and watched the request succeed.
 	recordWebhookOutcome(req.ID, name, status, err)
+	// Audit the attempt whatever its outcome: a manual delivery is an
+	// integration action an operator (or an auditor) needs to see even when it
+	// failed, not only when it succeeded.
+	RecordAudit(r, "webhook.test", name, "status="+strconv.Itoa(status))
 	if err != nil {
 		http.Error(w, "delivery failed: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	RecordAudit(r, "webhook.test", name, "status="+strconv.Itoa(status))
 	writeJSON(w, map[string]any{"status": "ok", "http_status": status})
 }
 
@@ -380,7 +417,21 @@ func emitEvent(event string, payload map[string]any) {
 		// Each delivery gets its own copy: the caller's map is shared by every
 		// target, and stamping event/ts into it from concurrent goroutines is a
 		// data race (and would send the same map to concurrent marshals).
+		select {
+		case webhookDeliverySem <- struct{}{}:
+		default:
+			// The per-event fan-out used to spawn a goroutine per subscriber
+			// with no bound; a slow or hung receiver plus a busy event
+			// (config.update on every save) piled them up indefinitely. When the
+			// in-flight limit is reached, the delivery is dropped rather than
+			// queued: the row's last_status already shows the deadline being
+			// missed, and blocking the caller on a dead webhook is worse.
+			_, _ = db.Exec(`UPDATE webhooks SET last_status = ? WHERE id = ?`,
+				"error: skipped (delivery limit reached)", t.id)
+			continue
+		}
 		go func(t target) {
+			defer func() { <-webhookDeliverySem }()
 			p := make(map[string]any, len(payload)+2)
 			for k, v := range payload {
 				p[k] = v
@@ -392,6 +443,10 @@ func emitEvent(event string, payload map[string]any) {
 		}(t)
 	}
 }
+
+// webhookDeliverySem bounds the number of in-flight deliveries process-wide,
+// so a slow receiver cannot turn a busy event stream into unbounded goroutines.
+var webhookDeliverySem = make(chan struct{}, 64)
 
 // recordWebhookOutcome stores the result of one delivery attempt on the webhook
 // row, so the console can show the last attempt's HTTP status and time. Both
@@ -405,9 +460,43 @@ func recordWebhookOutcome(id int64, name string, status int, err error) {
 	_, _ = db.Exec(`UPDATE webhooks SET last_status = ?, last_sent = ? WHERE id = ?`,
 		result, time.Now().UTC().Format(time.RFC3339), id)
 	if err != nil {
-		// The bell is shared with viewers; widened error text stays on the row.
-		Notify("warning", "Webhook 投递失败", name+" → "+err.Error(), "webhook")
+		// One failure is transient (a receiver restart); a repeated one is the
+		// operator's cue to act. Raise the bell only when this webhook was
+		// previously succeeding or has never been notified: without this, one
+		// dead receiver subscribed to a busy event floods the shared bell with
+		// identical rows and buries the real security alerts.
+		notifyWebhookFailureOnce(id, name, err)
 	}
+}
+
+// webhookNotifySeen tracks the last failure notification time per webhook, so
+// a delivery storm collapses into one entry per hour. The delivery path is
+// already off the request goroutine; the map only bounds memory.
+var webhookNotifySeen = struct {
+	sync.Mutex
+	last map[int64]time.Time
+}{last: map[int64]time.Time{}}
+
+func notifyWebhookFailureOnce(id int64, name string, err error) {
+	now := time.Now()
+	webhookNotifySeen.Lock()
+	last := webhookNotifySeen.last[id]
+	if len(webhookNotifySeen.last) > 1000 {
+		for k, t := range webhookNotifySeen.last {
+			if now.Sub(t) > time.Hour {
+				delete(webhookNotifySeen.last, k)
+			}
+		}
+	}
+	if now.Sub(last) < time.Hour {
+		webhookNotifySeen.Unlock()
+		return
+	}
+	webhookNotifySeen.last[id] = now
+	webhookNotifySeen.Unlock()
+	// One notification per webhook per hour: a busy event on a dead receiver
+	// stays visible on the row's last_status without burying the bell.
+	Notify("warning", "Webhook 投递失败", name+" → "+err.Error(), "webhook")
 }
 
 func eventSubscribed(list, event string) bool {

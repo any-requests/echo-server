@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 )
 
 // maxJSONBody bounds every JSON request body the console APIs decode: 1 MiB is
@@ -168,7 +170,21 @@ func changePasswordHandler(w http.ResponseWriter, r *http.Request) {
 		writeDecodeError(w, err)
 		return
 	}
+	if strings.HasPrefix(u.Username, "key:") {
+		http.Error(w, "an API key cannot change an account password", http.StatusForbidden)
+		return
+	}
+	// A wrong current password is a guess, so it is charged to the same
+	// account throttle the login endpoint uses: holding a valid token must not
+	// turn the endpoint into an offline password oracle.
+	client := tcpPeer(r)
+	if blocked, retry := authFailureBudgetExceeded(client, u.Username); blocked {
+		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+		http.Error(w, "too many failed attempts for this account from this client; retry later", http.StatusTooManyRequests)
+		return
+	}
 	if _, err := AuthenticateUser(u.Username, req.OldPassword); err != nil {
+		authRecordFailure(client, u.Username)
 		http.Error(w, "current password is incorrect", http.StatusBadRequest)
 		return
 	}
@@ -176,7 +192,15 @@ func changePasswordHandler(w http.ResponseWriter, r *http.Request) {
 		writeUserError(w, err)
 		return
 	}
-	writeJSON(w, map[string]string{"status": "ok"})
+	// The change invalidates every token issued earlier; hand the caller a
+	// fresh one so the session that made the change keeps working.
+	u2, err := GetUser(u.Username)
+	var tok string
+	if err == nil {
+		tok, _ = generateTokenFor(u2)
+	}
+	RecordAudit(r, "security.password_change", "", "self-service password change")
+	writeJSON(w, map[string]string{"status": "ok", "token": tok})
 }
 
 // setupStatusHandler is public: it tells the login page whether this is a

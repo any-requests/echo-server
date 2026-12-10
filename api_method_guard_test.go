@@ -47,7 +47,9 @@ func TestNotificationPostRequiresAValidBody(t *testing.T) {
 	}{
 		{`{"x":`, http.StatusBadRequest},
 		{`{}`, http.StatusBadRequest},
-		{`{"id":1}`, http.StatusOK},
+		// A non-existent id is a 404, not a silent "ok": the delete routes
+		// answer the same way, so "marked read" always means a row changed.
+		{`{"id":99999}`, http.StatusNotFound},
 		{`{"all":true}`, http.StatusOK},
 	}
 	// Marking notifications read is an admin action (a viewer gets 403, tested

@@ -332,10 +332,6 @@ func TestJA3_MatchesKnownPublicVector(t *testing.T) {
 	for i, typ := range extTypes {
 		exts[i] = extSpec{typ, nil}
 	}
-	hs := buildHello(helloSpec{
-		ciphers: ciphers,
-		exts:    exts,
-	})
 	// supported_groups (ext 10) must carry the curve list for JA3.
 	for i := range exts {
 		switch exts[i].typ {
@@ -345,7 +341,7 @@ func TestJA3_MatchesKnownPublicVector(t *testing.T) {
 			exts[i] = pointFormatsExt(0)
 		}
 	}
-	hs = buildHello(helloSpec{ciphers: ciphers, exts: exts})
+	hs := buildHello(helloSpec{ciphers: ciphers, exts: exts})
 
 	ja3, hash := computeJA3(hs)
 	want := "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53," +

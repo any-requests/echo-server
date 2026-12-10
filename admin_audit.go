@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -160,10 +161,30 @@ type AuditEntry struct {
 func Notify(level, title, body, source string) {
 	initExtraDB()
 	if len(body) > 4000 {
-		body = body[:4000]
+		// Truncate on a rune boundary, not a byte offset: a byte slice at 4000
+		// chops a multi-byte character in half, and the invalid UTF-8 then
+		// reaches the notifications list as a broken glyph (and is rejected by
+		// strict JSON clients). Non-ASCII text is what this product is written
+		// in, so the cut has to respect character boundaries.
+		body = truncateUTF8(body, 4000)
 	}
 	_, _ = db.Exec(`INSERT INTO notifications(ts, level, title, body, source) VALUES(?,?,?,?,?)`,
 		time.Now().UTC().Format(time.RFC3339), level, title, body, source)
+}
+
+// truncateUTF8 cuts s so its byte length is at most max, backing off to the
+// last valid rune boundary instead of splitting a character.
+func truncateUTF8(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	// Walk back from max until the cut point is a rune start (not a 10xxxxxx
+	// continuation byte).
+	cut := max
+	for cut > 0 && s[cut]&0xc0 == 0x80 {
+		cut--
+	}
+	return s[:cut]
 }
 
 // RecordAudit stores one audit entry and optionally raises a notification.
@@ -371,13 +392,32 @@ func notificationHandler(w http.ResponseWriter, r *http.Request) {
 		if req.All {
 			_, _ = db.Exec(`UPDATE notifications SET read = 1 WHERE read = 0`)
 		} else if req.ID > 0 {
-			_, _ = db.Exec(`UPDATE notifications SET read = 1 WHERE id = ?`, req.ID)
+			res, err := db.Exec(`UPDATE notifications SET read = 1 WHERE id = ?`, req.ID)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			// A non-existent id used to answer "ok" while nothing changed; the
+			// console then told the operator a notification was read. Report
+			// the miss instead, matching the delete routes' 404 contract.
+			if n, _ := res.RowsAffected(); n == 0 {
+				http.Error(w, "no such notification", http.StatusNotFound)
+				return
+			}
 		}
 		writeJSON(w, map[string]string{"status": "ok"})
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
 }
+
+// Saved-view bounds: one page per account is a small list, and a filter
+// preset is a short query string, not a document.
+const (
+	maxSavedViewsReturned = 200
+	maxSavedViewsPerPage  = 50
+	maxSavedViewFilters   = 4 << 10
+)
 
 // savedViewHandler stores named filter presets for the console pages.
 func savedViewHandler(w http.ResponseWriter, r *http.Request) {
@@ -407,7 +447,11 @@ func savedViewHandler(w http.ResponseWriter, r *http.Request) {
 		if len(where) > 0 {
 			q += ` WHERE ` + strings.Join(where, " AND ")
 		}
-		q += ` ORDER BY id DESC`
+		// A saved view is a few hundred bytes; there is no reason to return
+		// an unbounded list, and a viewer could otherwise fill the table and
+		// make every page load stream it into memory.
+		q += ` ORDER BY id DESC LIMIT ?`
+		args = append(args, maxSavedViewsReturned)
 		rows, err := db.Query(q, args...)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -440,9 +484,37 @@ func savedViewHandler(w http.ResponseWriter, r *http.Request) {
 		if req.Filters == "" {
 			req.Filters = "{}"
 		}
+		// A saved view is a filter preset, not a data store: refuse an
+		// oversized blob and one that is not JSON at all, instead of storing
+		// megabytes a later page load has to carry.
+		if len(req.Filters) > maxSavedViewFilters {
+			http.Error(w, "filters is too large", http.StatusBadRequest)
+			return
+		}
+		var probe map[string]any
+		if err := json.Unmarshal([]byte(req.Filters), &probe); err != nil {
+			http.Error(w, "filters must be a JSON object", http.StatusBadRequest)
+			return
+		}
 		user := ""
 		if u := currentUser(r); u != nil {
 			user = u.Username
+		}
+		// Cap what one account may keep on a page, so a viewer cannot grow the
+		// table without bound. Overwriting an existing view of the same name
+		// does not grow the table, so a view of that name may always be
+		// replaced (the insert below deletes the caller's same-name row first).
+		var owned, sameName int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM saved_views WHERE username = ? AND page = ?`,
+			user, req.Page).Scan(&owned); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_ = db.QueryRow(`SELECT COUNT(*) FROM saved_views WHERE username = ? AND page = ? AND name = ?`,
+			user, req.Page, req.Name).Scan(&sameName)
+		if owned >= maxSavedViewsPerPage && sameName == 0 {
+			http.Error(w, "too many saved views for this page; delete one first", http.StatusConflict)
+			return
 		}
 		// UNIQUE(page, name) does not include the account, so INSERT OR REPLACE
 		// would overwrite another account's view of the same name. Replace only
@@ -483,9 +555,16 @@ func savedViewHandler(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		_, err := db.Exec(`DELETE FROM saved_views WHERE id = ?`, id)
+		res, err := db.Exec(`DELETE FROM saved_views WHERE id = ?`, id)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		// Report an unknown id rather than a silent 204: the same contract the
+		// API-key and webhook deletes use, so "deleted" always means a row was
+		// actually removed.
+		if n, _ := res.RowsAffected(); n == 0 {
+			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

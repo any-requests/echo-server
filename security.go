@@ -5,6 +5,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -106,8 +107,8 @@ func checkIP(ipStr string) (bool, string) {
 //
 // Two buckets are charged: the address the client claims (X-Forwarded-For or
 // the TCP peer) and the TCP peer itself. Charging the peer prevents a client
-// from rotating a spoofed X-Forwarded-For value to escape the limit while
-// still giving each real client behind a proxy its own budget.
+// from rotating a spoofed X-Forwarded-For to escape the limit while still
+// giving each real client behind a proxy its own budget.
 func allowRate(ip, peer string) bool {
 	limit, _ := strconv.Atoi(GetConfig("rate_limit_per_min"))
 	if limit <= 0 {
@@ -116,12 +117,22 @@ func allowRate(ip, peer string) bool {
 	now := time.Now()
 	rateState.Lock()
 	defer rateState.Unlock()
-	if len(rateState.buckets) > 20000 {
+	if len(rateState.buckets) > rateBucketHardCap {
 		for k, b := range rateState.buckets {
 			if now.After(b.reset) {
 				delete(rateState.buckets, k)
 			}
 		}
+		// Still over the ceiling after dropping expired buckets means a burst
+		// of distinct addresses within one window; nothing has expired yet, so
+		// the map would grow without bound (a 60k-bucket burst was measured
+		// from 30k distinct peers). Evict the soonest-to-expire entries down to
+		// a low-water mark, not just to the cap: trimming to exactly the cap
+		// would re-sort the whole table on the very next request, so a sustained
+		// flood of new addresses would pay an O(n log n) sort under the global
+		// lock per request. The watermark makes each trim amortize over many
+		// inserts.
+		evictOldestBucketsLocked(now)
 	}
 	keys := []string{"client:" + ip}
 	if peer != "" && peer != ip {
@@ -143,6 +154,35 @@ func allowRate(ip, peer string) bool {
 		b.count++
 	}
 	return true
+}
+
+// rateBucketHardCap is the maximum number of buckets kept in memory, and
+// rateBucketWatermark is where an over-cap trim lands. The gap between them is
+// what keeps a sustained flood from re-sorting the table on every request.
+const (
+	rateBucketHardCap   = 20000
+	rateBucketWatermark = 16000
+)
+
+// evictOldestBucketsLocked removes buckets until the map is at the watermark,
+// starting with those whose window ends soonest. Caller holds rateState.
+func evictOldestBucketsLocked(now time.Time) {
+	if len(rateState.buckets) <= rateBucketHardCap {
+		return
+	}
+	// Sort the keys by their bucket's reset deadline so the soonest-expiring go
+	// first: those are the closest to freeing themselves, and dropping them
+	// loses the least budget over time.
+	keys := make([]string, 0, len(rateState.buckets))
+	for k := range rateState.buckets {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		return rateState.buckets[keys[i]].reset.Before(rateState.buckets[keys[j]].reset)
+	})
+	for i := 0; i < len(keys) && len(rateState.buckets) > rateBucketWatermark; i++ {
+		delete(rateState.buckets, keys[i])
+	}
 }
 
 // tcpPeer returns the connection's real peer address, ignoring forwarding
@@ -223,13 +263,39 @@ func clientIPForSecurity(r *http.Request) string {
 	// client, and anything an attacker wrote in front of it was spoofed.
 	chain := forwardingChain(r)
 	for i := len(chain) - 1; i >= 0; i-- {
-		ip := net.ParseIP(chain[i])
+		ip := parseForwardedIP(chain[i])
 		if ip == nil || peerIsTrustedProxy(ip) {
 			continue
 		}
 		return ip.String()
 	}
 	return peer
+}
+
+// parseForwardedIP turns one forwarding-header entry into an address. The
+// header's syntax is "IP" but real proxies emit variants: nginx's
+// $proxy_add_x_forwarded_for appends "$remote_addr" while other configurations
+// and WAFs write "ip:port" or a bracketed IPv6 literal with a port. Parsing
+// only a bare literal silently dropped those entries, and the request was then
+// attributed to the proxy's own address (all such clients collapsed into one
+// log row). A trailing zone identifier (fe80::1%eth0) is stripped as well.
+func parseForwardedIP(raw string) net.IP {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil
+	}
+	if ip := net.ParseIP(s); ip != nil {
+		return ip
+	}
+	// "host:port" — SplitHostPort handles both 1.2.3.4:80 and [::1]:443.
+	if host, _, err := net.SplitHostPort(s); err == nil {
+		s = host
+	}
+	s = strings.Trim(s, "[]")
+	if i := strings.IndexByte(s, '%'); i > 0 {
+		s = s[:i]
+	}
+	return net.ParseIP(s)
 }
 
 func tcpPeer(r *http.Request) string {
@@ -412,6 +478,11 @@ func (r *credentialStatusRecorder) Write(p []byte) (int, error) {
 // unset cap is a memory-exhaustion vector; 8 MB is generous for real use.
 const defaultEchoBodyLimit = 8 << 20
 
+// maxBodyLimitKB is the largest body_limit_kb that can be multiplied by 1024
+// without overflowing int64 (~9 PB). Any operator value above it is clamped so
+// the limit can never wrap negative.
+const maxBodyLimitKB = (1<<63 - 1) / 1024
+
 // isEchoTraffic identifies requests that belong to the public echo surface
 // rather than the console, its APIs, health checks or metrics.
 func isEchoTraffic(r *http.Request) bool {
@@ -482,6 +553,13 @@ func securityMiddleware(next http.Handler) http.Handler {
 		}
 
 		if kb, _ := strconv.Atoi(GetConfig("body_limit_kb")); kb > 0 && r.Body != nil {
+			// A huge operator value (>= 2^53 is beyond any sane cap, but the
+			// field is a free-text setting) multiplied by 1024 can overflow
+			// int64 and turn negative, which MaxBytesReader then treats as an
+			// already-exceeded limit. Clamp to the int64-safe ceiling.
+			if kb > maxBodyLimitKB {
+				kb = maxBodyLimitKB
+			}
 			r.Body = http.MaxBytesReader(w, r.Body, int64(kb)*1024)
 		} else if r.Body != nil && isEchoTraffic(r) {
 			// Even with no operator cap, bound the echo body: reading it with
@@ -552,7 +630,17 @@ func trimAuditCeiling() int64 {
 	if limit <= 0 {
 		return 0
 	}
-	res, err := db.Exec(`DELETE FROM audit_log WHERE id <= (SELECT MAX(id) FROM audit_log) - ?`, limit)
+	// Select the exact boundary by row count, not by `MAX(id) - limit`: id
+	// values have gaps (rows are also deleted by the other retention pass and
+	// by manual purges), so an id arithmetic boundary deletes far more rows
+	// than the ceiling asks for — with sparse ids it can empty the table.
+	// LIMIT/OFFSET picks the (limit+1)-th newest id and removes everything at
+	// or below it, which keeps exactly `limit` rows.
+	var cutoff int64
+	if err := db.QueryRow(`SELECT id FROM audit_log ORDER BY id DESC LIMIT 1 OFFSET ?`, limit).Scan(&cutoff); err != nil {
+		return 0
+	}
+	res, err := db.Exec(`DELETE FROM audit_log WHERE id <= ?`, cutoff)
 	if err != nil {
 		return 0
 	}
@@ -578,7 +666,14 @@ func trimLogCeiling() int64 {
 	if limit <= 0 {
 		return 0
 	}
-	res, err := db.Exec(`DELETE FROM query_log WHERE id <= (SELECT MAX(id) FROM query_log) - ?`, limit)
+	// Row-count boundary, not `MAX(id) - limit`: query_log ids have gaps
+	// (age-based purges and manual clears delete rows), so id arithmetic
+	// over-deletes. LIMIT OFFSET names the (limit+1)-th newest id exactly.
+	var cutoff int64
+	if err := db.QueryRow(`SELECT id FROM query_log ORDER BY id DESC LIMIT 1 OFFSET ?`, limit).Scan(&cutoff); err != nil {
+		return 0
+	}
+	res, err := db.Exec(`DELETE FROM query_log WHERE id <= ?`, cutoff)
 	if err != nil {
 		return 0
 	}
@@ -593,10 +688,12 @@ func trimLogCeiling() int64 {
 func purgeExpiredLogs() int64 {
 	trimLogCeiling()
 	days, _ := strconv.Atoi(GetConfig("log_retention_days"))
-	if days <= 0 {
+	// A window past the representable range overflows AddDate into the future,
+	// which would make "older than N days" delete every row.
+	cutoff, ok := retentionCutoff(days)
+	if !ok {
 		return 0
 	}
-	cutoff := time.Now().UTC().AddDate(0, 0, -days).Format(time.RFC3339)
 	res, err := db.Exec(`DELETE FROM query_log WHERE ts < ?`, cutoff)
 	if err != nil {
 		return 0

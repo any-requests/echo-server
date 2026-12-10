@@ -122,8 +122,23 @@ func geoCacheGet(ip string) *IPInfo {
 func geoCachePut(ip string, info *IPInfo) {
 	geoCache.Lock()
 	defer geoCache.Unlock()
-	geoCache.m[ip] = geoCacheEntry{info: info, expire: time.Now().Add(geoCacheTTL())}
+	// Move-to-end on refresh: a refresh after expiry (or a nocache re-fetch)
+	// used to append a SECOND order slot for the same key. Duplicates filled
+	// the FIFO, and eviction then deleted a key that a later duplicate slot
+	// had just refreshed. Removing every stale slot before appending keeps
+	// exactly one slot per entry and keeps a refreshed entry from being the
+	// next eviction victim.
+	if len(geoCache.order) > 0 {
+		kept := geoCache.order[:0]
+		for _, k := range geoCache.order {
+			if k != ip {
+				kept = append(kept, k)
+			}
+		}
+		geoCache.order = kept
+	}
 	geoCache.order = append(geoCache.order, ip)
+	geoCache.m[ip] = geoCacheEntry{info: info, expire: time.Now().Add(geoCacheTTL())}
 	for len(geoCache.order) > geoCacheMax {
 		old := geoCache.order[0]
 		geoCache.order = geoCache.order[1:]

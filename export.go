@@ -5,9 +5,9 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
-	"time"
 )
 
 type logFilter struct {
@@ -130,9 +130,14 @@ func fetchLogs(f logFilter) []map[string]string {
 		args = append(args, like, like, like, like, like)
 	}
 	if f.SinceDays > 0 {
-		cutoff := time.Now().UTC().AddDate(0, 0, -f.SinceDays).Format(time.RFC3339)
-		where = append(where, "ts >= ?")
-		args = append(args, cutoff)
+		// AddDate overflows for a huge day count (a URL carrying days=2^63-1
+		// produced a year -5877584 cutoff, which matches every row). Only a
+		// representable window adds a condition; the endpoint caps days much
+		// lower anyway, this is the last-line guard.
+		if cutoff, ok := retentionCutoff(f.SinceDays); ok {
+			where = append(where, "ts >= ?")
+			args = append(args, cutoff)
+		}
 	}
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
@@ -183,9 +188,21 @@ func logsExportHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="query-logs.csv"`)
 	cw := csv.NewWriter(w)
-	_ = cw.Write([]string{"ts", "method", "path", "ip", "connection_type", "country"})
+	// The CSV columns match the JSON export's fields. The log page calls this
+	// the "fixed fields" format for spreadsheet analysis, and it used to drop
+	// every client-identification column (name/family/source, JA3/JA4, the
+	// spoofed flag and the UA) that the JSON export carried — so a CSV of the
+	// same rows could not answer the questions the console exists for.
+	_ = cw.Write([]string{
+		"ts", "method", "path", "ip", "connection_type", "country",
+		"client_name", "client_family", "client_source", "ja4", "ja3", "spoofed", "user_agent",
+	})
 	for _, row := range rows {
-		_ = cw.Write(csvSafeRow([]string{row["ts"], row["method"], row["path"], row["ip"], row["connection_type"], row["country"]}))
+		_ = cw.Write(csvSafeRow([]string{
+			row["ts"], row["method"], row["path"], row["ip"], row["connection_type"], row["country"],
+			row["client_name"], row["client_family"], row["client_source"],
+			row["ja4"], row["ja3"], row["spoofed"], row["user_agent"],
+		}))
 	}
 	cw.Flush()
 }
@@ -236,9 +253,18 @@ func configExportHandler(w http.ResponseWriter, r *http.Request) {
 	skip := map[string]bool{"jwt_secret": true, "ipinfo_token": true, "api_token": true}
 	for rows.Next() {
 		var k, v string
-		if rows.Scan(&k, &v) == nil && !skip[k] {
-			out[k] = v
+		if rows.Scan(&k, &v) != nil || skip[k] {
+			continue
 		}
+		// Provider lists are nested JSON: their headers and URLs carry upstream
+		// API credentials, which the top-level key filter cannot see. Export is
+		// documented as "secrets excluded", so those values are masked too.
+		if strings.HasPrefix(k, "dataset_providers:") || k == "ja4_providers" ||
+			k == "ip_lookup_providers" {
+			out[k] = maskProviderListJSON(v)
+			continue
+		}
+		out[k] = v
 	}
 	w.Header().Set("Content-Disposition", `attachment; filename="echo-config.json"`)
 	writeJSON(w, out)
@@ -271,4 +297,65 @@ func replayHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	result := replayEcho(req.Method, req.Path, req.Headers, req.Body)
 	writeJSON(w, result)
+}
+
+// maskProviderListJSON re-serialises a provider list with every header value,
+// URL userinfo, command and credential-named query value masked. The stored
+// form keeps real values (the instance needs them); the export is a document
+// that operators move around, so it must not carry a third-party token.
+func maskProviderListJSON(raw string) string {
+	var providers []map[string]any
+	if err := json.Unmarshal([]byte(raw), &providers); err != nil {
+		// A shape this code does not understand is not exported raw: better an
+		// empty value than an unknown credential in a downloadable file.
+		return "[]"
+	}
+	for _, p := range providers {
+		if h, ok := p["headers"].(map[string]any); ok {
+			masked := make(map[string]any, len(h))
+			for k := range h {
+				masked[k] = "***"
+			}
+			p["headers"] = masked
+		}
+		if rawURL, ok := p["url"].(string); ok && rawURL != "" {
+			p["url"] = maskURLForExport(rawURL)
+		}
+		if cmd, ok := p["command"].(string); ok && strings.TrimSpace(cmd) != "" {
+			p["command"] = "***"
+		}
+	}
+	b, err := json.Marshal(providers)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+// maskURLForExport masks URL userinfo and credential-named query values.
+func maskURLForExport(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "***"
+	}
+	hadUser := u.User != nil
+	u.User = nil
+	q := u.Query()
+	for k := range q {
+		switch strings.ToLower(k) {
+		case "token", "access_token", "apikey", "api_key", "key", "secret",
+			"auth", "password", "sig", "signature", "subscription-key", "x-api-key":
+			q.Set(k, "***")
+		}
+	}
+	u.RawQuery = strings.ReplaceAll(q.Encode(), "%2A%2A%2A", "***")
+	s := u.String()
+	s = strings.ReplaceAll(s, "%7Bip%7D", "{ip}")
+	s = strings.ReplaceAll(s, "%7Bip_raw%7D", "{ip_raw}")
+	if hadUser {
+		if i := strings.Index(s, "://"); i >= 0 {
+			s = s[:i+3] + "***@" + s[i+3:]
+		}
+	}
+	return s
 }

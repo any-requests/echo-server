@@ -113,6 +113,10 @@ func initDB() error {
 		if err != nil {
 			return
 		}
+		// password_changed_at makes "change your password to kill a leaked
+		// session" true: the account page told operators it was, and a JWT
+		// stays stateless, so the timestamp is what a token is compared against.
+		_, _ = db.Exec(`ALTER TABLE users ADD COLUMN password_changed_at TEXT NOT NULL DEFAULT ''`)
 		// query_log is the hottest table: every echo request inserts a row and
 		// the console filters by time, IP, and connection type. The indexes
 		// match the query shapes in export.go / metrics.go / ip_lookup_api.go.
@@ -230,6 +234,7 @@ func invalidateConfigCache() {
 // callers and tests keep this simple form.
 func LogQuery(method, path, ip, connType, country string) {
 	LogQueryDetailed(queryRecord{
+		TS:     time.Now().UTC().Format(time.RFC3339),
 		Method: method, Path: path, IP: ip,
 		ConnectionType: connType, Country: country,
 	})
@@ -237,6 +242,11 @@ func LogQuery(method, path, ip, connType, country string) {
 
 // queryRecord is the full row written for one /echo request.
 type queryRecord struct {
+	// TS is the moment the request was served; the batched flush used to stamp
+	// time.Now() at commit, which made every row in a batch share the flush
+	// time and shifted each request's timestamp by up to one batch window (a
+	// batch held before a slow disk looked like a burst seconds later).
+	TS             string
 	Method         string
 	Path           string
 	IP             string
@@ -347,14 +357,24 @@ func flushQueryLog(batch []queryRecord) {
 	for _, rec := range batch {
 		ua := rec.UserAgent
 		if len(ua) > 200 {
-			ua = ua[:200]
+			// Rune boundary, not byte offset: a UA with non-ASCII text (some
+			// apps put a product name in their own language) would otherwise
+			// be cut mid-character and stored as invalid UTF-8.
+			ua = truncateUTF8(ua, 200)
 		}
 		spoofed := 0
 		if rec.Spoofed {
 			spoofed = 1
 		}
+		ts := rec.TS
+		if ts == "" {
+			// writeQueryLogSync (and any future direct caller) bypasses
+			// LogQueryDetailed, where the request stamp is normally set; the
+			// row must still carry a time rather than an empty ts.
+			ts = time.Now().UTC().Format(time.RFC3339)
+		}
 		if _, err := stmt.Exec(
-			time.Now().UTC().Format(time.RFC3339), rec.Method, rec.Path, rec.IP,
+			ts, rec.Method, rec.Path, rec.IP,
 			rec.ConnectionType, rec.Country, rec.ClientName, rec.ClientFamily,
 			rec.ClientSource, rec.JA4, rec.JA3, ua, spoofed,
 		); err != nil {
@@ -373,6 +393,11 @@ func LogQueryDetailed(rec queryRecord) {
 	if liteMode || os.Getenv("ECHO_SERVER_LITE") == "1" {
 		liteMode = true
 		return
+	}
+	if rec.TS == "" {
+		// Stamp here, on the request path, so a batched row records when the
+		// request happened rather than when the batch happened to flush.
+		rec.TS = time.Now().UTC().Format(time.RFC3339)
 	}
 	startQueryLogWriter()
 	select {

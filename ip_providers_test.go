@@ -44,6 +44,38 @@ func withIPChain(t *testing.T) {
 	})
 }
 
+// The console lists providers masked and POSTs the status back to toggle
+// enabled. The masked URL must mean "keep the stored credential"; before the
+// fix that round trip persisted "***" as the userinfo and query token.
+func TestIPProviderMaskedURLRoundTripKeepsCredential(t *testing.T) {
+	withIPChain(t)
+	m := ipLookupManager()
+	if _, err := m.Upsert(iplookup.Config{
+		Name: "rt", Kind: iplookup.KindHTTP, Enabled: true, Priority: 95,
+		URL: "https://user:sekret@api.example.com/x?ip={ip}&apikey=TOPSECRET",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var masked string
+	for _, st := range m.List() {
+		if st.Name == "rt" {
+			masked = st.URL
+		}
+	}
+	if !strings.Contains(masked, "***") {
+		t.Fatalf("status did not mask the credential: %q", masked)
+	}
+	if _, err := m.Upsert(iplookup.Config{
+		Name: "rt", Kind: iplookup.KindHTTP, Enabled: false, Priority: 95, URL: masked,
+	}); err != nil {
+		t.Fatalf("toggle refused: %v", err)
+	}
+	raw := GetConfig(ipProvidersKey)
+	if !strings.Contains(raw, "sekret") || !strings.Contains(raw, "TOPSECRET") {
+		t.Fatalf("the toggle erased the stored credential: %s", raw)
+	}
+}
+
 func TestIPProviderChain_HTTPFallback(t *testing.T) {
 	withIPChain(t)
 

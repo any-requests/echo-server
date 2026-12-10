@@ -69,3 +69,48 @@ func TestQueryLogTruncatesUserAgent(t *testing.T) {
 		t.Fatalf("UA was not truncated: %d bytes", len(rows[0]["user_agent"]))
 	}
 }
+
+// Every row in a flushed batch used to carry the flush time (time.Now at
+// commit), not the request time: a batch delayed behind a slow disk looked
+// like a traffic burst when it landed. The request path must stamp the row.
+func TestQueryLogTimestampIsRequestTime(t *testing.T) {
+	initDB()
+	_, _ = db.Exec(`DELETE FROM query_log`)
+	t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM query_log`) })
+	rec := queryRecord{TS: "2026-01-02T03:04:05Z", Method: "GET", Path: "/echo", IP: "198.51.100.8"}
+	LogQueryDetailed(rec)
+	FlushQueryLog()
+	var ts string
+	if err := db.QueryRow(`SELECT ts FROM query_log WHERE ip = ? ORDER BY id DESC LIMIT 1`, rec.IP).Scan(&ts); err != nil {
+		t.Fatal(err)
+	}
+	if ts != rec.TS {
+		t.Fatalf("stored ts = %q, want the request stamp %q", ts, rec.TS)
+	}
+	// A caller that leaves TS empty (the simple LogQuery path) still gets a
+	// stamp rather than an empty column.
+	LogQuery("GET", "/echo", "198.51.100.9", "unknown", "United States")
+	FlushQueryLog()
+	var n int
+	_ = db.QueryRow(`SELECT COUNT(*) FROM query_log WHERE ip = ? AND ts <> ''`, "198.51.100.9").Scan(&n)
+	if n != 1 {
+		t.Fatalf("a queue-only record got no timestamp (%d rows stamped)", n)
+	}
+}
+
+// A caller that flushes a record directly (writeQueryLogSync, or any future
+// internal caller) must not write an empty ts: filtering, retention and the
+// chart buckets all compare ts strings.
+func TestDirectFlushStampsEmptyTimestamp(t *testing.T) {
+	initDB()
+	_, _ = db.Exec(`DELETE FROM query_log`)
+	t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM query_log`) })
+	flushQueryLog([]queryRecord{{Method: "GET", Path: "/echo", IP: "198.51.100.23"}})
+	var ts string
+	if err := db.QueryRow(`SELECT ts FROM query_log WHERE ip = ?`, "198.51.100.23").Scan(&ts); err != nil {
+		t.Fatal(err)
+	}
+	if ts == "" {
+		t.Fatal("a directly flushed record has an empty ts")
+	}
+}

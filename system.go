@@ -79,6 +79,21 @@ func systemHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// maxRetentionDays bounds a retention window. time.AddDate overflows for a
+// very large day count, and an overflowing cutoff ("tomorrow") turns
+// "delete rows older than N days" into "delete everything": a body carrying
+// MaxInt64 silently emptied the whole query log.
+const maxRetentionDays = 36500 // 100 years
+
+// retentionCutoff returns the RFC3339 timestamp before which rows are deleted,
+// and false when the window is not a usable one.
+func retentionCutoff(days int) (string, bool) {
+	if days <= 0 || days > maxRetentionDays {
+		return "", false
+	}
+	return time.Now().UTC().AddDate(0, 0, -days).Format(time.RFC3339), true
+}
+
 // purgeLogsHandler deletes query history. POST {"days":N} keeps the last N
 // days; {"all":true} empties the table.
 func purgeLogsHandler(w http.ResponseWriter, r *http.Request) {
@@ -102,7 +117,11 @@ func purgeLogsHandler(w http.ResponseWriter, r *http.Request) {
 	case req.All:
 		res, err = db.Exec(`DELETE FROM query_log`)
 	case req.Days > 0:
-		cutoff := time.Now().UTC().AddDate(0, 0, -req.Days).Format(time.RFC3339)
+		cutoff, ok := retentionCutoff(req.Days)
+		if !ok {
+			http.Error(w, "days is out of range", http.StatusBadRequest)
+			return
+		}
 		res, err = db.Exec(`DELETE FROM query_log WHERE ts < ?`, cutoff)
 	default:
 		http.Error(w, "days>0 or all=true is required", http.StatusBadRequest)
@@ -157,20 +176,23 @@ func backupHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	initDB()
-	f, err := os.CreateTemp("", "echo-backup-*.db")
+	// The snapshot is a complete database with api_token and jwt_secret in
+	// clear. A bare file in /tmp is created world-readable by SQLite (0644),
+	// so any other local user could copy it while the download runs, and a
+	// crash would leave it behind. A private (0700) directory keeps the
+	// snapshot unreadable to everyone else for its whole lifetime.
+	dir, err := os.MkdirTemp("", "echo-backup-*")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	name := f.Name()
-	f.Close()
-	_ = os.Remove(name)
-	defer os.Remove(name)
+	defer os.RemoveAll(dir)
+	name := filepath.Join(dir, "backup.db")
 	if _, err := db.Exec(`VACUUM INTO ?`, name); err != nil {
 		http.Error(w, "backup failed: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	f, err = os.Open(name)
+	f, err := os.Open(name)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -203,10 +225,6 @@ func backupHandler(w http.ResponseWriter, r *http.Request) {
 // HKDF-derived from the server signing secret, so the file is useless to anyone
 // who merely holds it: restoring needs the same server secret.
 func serveEncryptedBackup(w http.ResponseWriter, r *http.Request, src *os.File, filename string) error {
-	plain, err := io.ReadAll(src)
-	if err != nil {
-		return err
-	}
 	key, err := hkdf.Key(sha256.New, getJWTSecret(), nil, "echo-server-backup-v1", 32)
 	if err != nil {
 		return err
@@ -219,18 +237,72 @@ func serveEncryptedBackup(w http.ResponseWriter, r *http.Request, src *os.File, 
 	if err != nil {
 		return err
 	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return err
-	}
-	sealed := gcm.Seal(nonce, nonce, plain, nil)
-
+	// The snapshot is encrypted chunk by chunk: reading the whole database
+	// into memory and then sealing it doubles peak memory, so a large
+	// deployment's own admin-triggered backup could exhaust the process. Each
+	// chunk carries its own nonce and is authenticated; a truncated or spliced
+	// stream still fails to open.
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", "attachment; filename="+strings.TrimSuffix(filename, ".db")+".db.enc")
-	w.Header().Set("X-Echo-Backup-Cipher", "aes-256-gcm/hkdf-sha256")
+	w.Header().Set("X-Echo-Backup-Cipher", "aes-256-gcm/hkdf-sha256/chunked")
 	RecordAudit(r, "system.backup", filename+" (encrypted)", "")
-	_, err = w.Write(sealed)
+	_, err = io.Copy(w, &encryptingReader{src: src, gcm: gcm})
 	return err
+}
+
+// backupChunkBytes bounds one encrypted chunk. Large enough to keep the
+// per-chunk overhead negligible, small enough that peak memory stays flat.
+const backupChunkBytes = 1 << 20
+
+// encryptingReader streams the source file as a sequence of independently
+// sealed chunks: [len(nonce+ct)][nonce][ciphertext] per chunk, with no length
+// prefix on the whole file. A reader must consume chunks in order.
+type encryptingReader struct {
+	src *os.File
+	gcm cipher.AEAD
+	buf []byte
+	eof bool
+}
+
+// Read advances the chunk state through a pointer: io.Copy stores the reader
+// in an interface and calls Read on that copy, so a value receiver would keep
+// re-sealing the first chunk on a fresh clone and only the opening Read would
+// consume it.
+func (r *encryptingReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if len(r.buf) == 0 {
+		if r.eof {
+			return 0, io.EOF
+		}
+		plain := make([]byte, backupChunkBytes)
+		n, err := r.src.Read(plain)
+		if err != nil && err != io.EOF {
+			return 0, err
+		}
+		if n == 0 && err == io.EOF {
+			return 0, io.EOF
+		}
+		// A short read is not end of file: os.File.Read may return (0, nil)
+		// only for a zero-length request, but a partial read still has data
+		// left behind. Only EOF stops the stream.
+		if err == io.EOF {
+			r.eof = true
+		}
+		if n == 0 {
+			// Nothing to seal for this chunk; the next call re-reads.
+			return r.Read(p)
+		}
+		nonce := make([]byte, r.gcm.NonceSize())
+		if _, err := rand.Read(nonce); err != nil {
+			return 0, err
+		}
+		r.buf = r.gcm.Seal(nonce, nonce, plain[:n], nil)
+	}
+	n := copy(p, r.buf)
+	r.buf = r.buf[n:]
+	return n, nil
 }
 
 func userName(r *http.Request) string {

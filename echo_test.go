@@ -372,3 +372,41 @@ func TestEchoHandler_ConnectionType(t *testing.T) {
 		}
 	}
 }
+
+// show_ja3=false must hide the fingerprint everywhere it is returned, not only
+// in the tls mirror: client_hello carries its own ja3 / ja3_hash pair.
+func TestShowJA3FalseAlsoHidesClientHelloJA3(t *testing.T) {
+	withOfflineGeo(t)
+	SetConfig("show_ja3", "false")
+	defer SetConfig("show_ja3", "true")
+	capturedHello = []byte{0x16, 0x03, 0x03, 0x00, 0x3b, 0x01, 0x00, 0x00, 0x37, 0x03, 0x03}
+	defer func() { capturedHello = nil }()
+
+	rr := httptest.NewRecorder()
+	echoHandler(rr, httptest.NewRequest("GET", "/ja3-test", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("echo = %d", rr.Code)
+	}
+	var resp EchoResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.ClientHello != nil && (resp.ClientHello.JA3 != "" || resp.ClientHello.JA3Hash != "") {
+		t.Fatalf("client_hello still carries the JA3 pair while show_ja3=false: %q / %q",
+			resp.ClientHello.JA3, resp.ClientHello.JA3Hash)
+	}
+}
+
+// "not spoofed" must be distinguishable from "not evaluated": the console's
+// crawler preset asks for client.spoofed, and an omitted field left a correct
+// client looking like an empty answer.
+func TestSpoofedAlwaysPresent(t *testing.T) {
+	withOfflineGeo(t)
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/echo?fields=client.spoofed", nil)
+	req.Header.Set("User-Agent", "curl/8.5.0")
+	echoHandler(rr, req)
+	if !strings.Contains(rr.Body.String(), `"spoofed"`) {
+		t.Fatalf("client.spoofed missing from a non-spoofed response: %s", rr.Body.String())
+	}
+}

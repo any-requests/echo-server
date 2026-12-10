@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // resetUsers gives every test an empty users table with an explicit admin
@@ -499,5 +500,74 @@ func TestSelfRegistration(t *testing.T) {
 	rec = call(http.MethodPost, "/api/register", "", `{"username":"carol","password":"secret1"}`)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("register after disable = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Changing a password must end every other session: a JWT issued before the
+// change is refused, and a token issued right after still works.
+func TestPasswordChangeInvalidatesIssuedTokens(t *testing.T) {
+	initDB()
+	u, err := CreateUser("rotate-user", "old-password-123", RoleViewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldTok, err := generateTokenFor(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.Header.Set("Authorization", "Bearer "+oldTok)
+	if _, ok := authenticatedUser(req); !ok {
+		t.Fatal("a fresh token was refused before any password change")
+	}
+
+	// Set the change one millisecond in the future relative to the token so
+	// the second-granularity RFC3339 timestamp still separates the two.
+	time.Sleep(1100 * time.Millisecond)
+	if err := SetPassword("rotate-user", "new-password-456"); err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.Header.Set("Authorization", "Bearer "+oldTok)
+	if _, ok := authenticatedUser(req); ok {
+		t.Fatal("a token issued before the password change was still accepted")
+	}
+
+	u2, err := GetUser("rotate-user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newTok, err := generateTokenFor(u2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.Header.Set("Authorization", "Bearer "+newTok)
+	if _, ok := authenticatedUser(req); !ok {
+		t.Fatal("a token issued after the change was refused")
+	}
+}
+
+// An admin reset is the same event as a self-service change for sessions that
+// were issued before it.
+func TestAdminResetInvalidatesIssuedTokens(t *testing.T) {
+	initDB()
+	if _, err := CreateUser("reset-target", "old-password-123", RoleViewer); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := GetUser("reset-target")
+	tok, err := generateTokenFor(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	disabled := false
+	if _, err := UpdateUser("reset-target", "new-password-456", "", &disabled); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	if _, ok := authenticatedUser(req); ok {
+		t.Fatal("an admin reset left the old token valid")
 	}
 }

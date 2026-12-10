@@ -649,6 +649,11 @@ func echoHandler(w http.ResponseWriter, r *http.Request) {
 	if !showJA3 && resp.TLS != nil {
 		resp.TLS.JA3String, resp.TLS.JA3Hash = "", ""
 	}
+	// client_hello carries the same JA3/JA3-hash pair; hiding one copy while
+	// returning the other would leave the toggle unable to hide the fingerprint.
+	if !showJA3 && resp.ClientHello != nil {
+		resp.ClientHello.JA3, resp.ClientHello.JA3Hash = "", ""
+	}
 	if !showIP {
 		resp.IP = nil
 	}

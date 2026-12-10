@@ -26,6 +26,10 @@ type User struct {
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 	LastLogin string `json:"last_login,omitempty"`
+	// PasswordChangedAt is when the password was last set. A JWT issued before
+	// it no longer authenticates, so changing a password really does log out
+	// every other session.
+	PasswordChangedAt string `json:"password_changed_at,omitempty"`
 }
 
 const (
@@ -220,7 +224,7 @@ func userFromRow(row interface{ Scan(...any) error }) (*User, string, error) {
 	var u User
 	var disabled int
 	var hash string
-	err := row.Scan(&u.ID, &u.Username, &hash, &u.Role, &disabled, &u.CreatedAt, &u.UpdatedAt, &u.LastLogin)
+	err := row.Scan(&u.ID, &u.Username, &hash, &u.Role, &disabled, &u.CreatedAt, &u.UpdatedAt, &u.LastLogin, &u.PasswordChangedAt)
 	if err != nil {
 		return nil, "", err
 	}
@@ -232,7 +236,7 @@ func userFromRow(row interface{ Scan(...any) error }) (*User, string, error) {
 func GetUser(username string) (*User, error) {
 	initDB()
 	u, _, err := userFromRow(db.QueryRow(
-		`SELECT id, username, password_hash, role, disabled, created_at, updated_at, last_login
+		`SELECT id, username, password_hash, role, disabled, created_at, updated_at, last_login, password_changed_at
 		   FROM users WHERE username = ?`, normalizeUsername(username)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errUserNotFound
@@ -244,7 +248,7 @@ func GetUser(username string) (*User, error) {
 func ListUsers() ([]*User, error) {
 	initDB()
 	rows, err := db.Query(
-		`SELECT id, username, password_hash, role, disabled, created_at, updated_at, last_login
+		`SELECT id, username, password_hash, role, disabled, created_at, updated_at, last_login, password_changed_at
 		   FROM users ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -289,13 +293,13 @@ func CreateUser(username, password, role string) (*User, error) {
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
-		`INSERT INTO users(username, password_hash, role, disabled, created_at, updated_at)
-		 VALUES(?,?,?,0,?,?)`, username, hash, role, now, now)
+		`INSERT INTO users(username, password_hash, role, disabled, created_at, updated_at, password_changed_at)
+		 VALUES(?,?,?,0,?,?,?)`, username, hash, role, now, now, now)
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	return &User{ID: id, Username: username, Role: role, CreatedAt: now, UpdatedAt: now}, nil
+	return &User{ID: id, Username: username, Role: role, CreatedAt: now, UpdatedAt: now, PasswordChangedAt: now}, nil
 }
 
 // UpdateUser changes role, disabled state and (when password != "") the
@@ -335,8 +339,10 @@ func UpdateUser(username, password, role string, disabled *bool) (*User, error) 
 	q := `UPDATE users SET role = ?, disabled = ?, updated_at = ?`
 	args := []any{newRole, boolToInt(newDisabled), now}
 	if hash != "" {
-		q += `, password_hash = ?`
-		args = append(args, hash)
+		// A reset (by the admin or by the owner) invalidates tokens issued
+		// before it, exactly like a self-service password change.
+		q += `, password_hash = ?, password_changed_at = ?`
+		args = append(args, hash, now)
 	}
 	q += ` WHERE id = ?`
 	args = append(args, u.ID)
@@ -392,8 +398,9 @@ func SetPassword(username, password string) error {
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`,
-		hash, time.Now().UTC().Format(time.RFC3339), u.ID)
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err = db.Exec(`UPDATE users SET password_hash = ?, updated_at = ?, password_changed_at = ? WHERE id = ?`,
+		hash, now, now, u.ID)
 	return err
 }
 

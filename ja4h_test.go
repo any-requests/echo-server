@@ -128,3 +128,23 @@ func TestJA4H_HandlerMatchesHeaderSet(t *testing.T) {
 		t.Errorf("unexpected head: %q", want)
 	}
 }
+
+// The two-letter method code follows the FoxIO reference table, not the first
+// two letters of the method: WebDAV methods (PROPFIND "pf", MKCOL "ml",
+// PROPPATCH "pp") and M-SEARCH ("ms") are the ones a naive prefix gets wrong,
+// and an unknown method is "00".
+func TestJA4H_MethodCodesMatchReference(t *testing.T) {
+	cases := map[string]string{
+		"GET": "ge", "HEAD": "he", "POST": "po", "PUT": "pu", "PATCH": "pa",
+		"DELETE": "de", "OPTIONS": "op", "TRACE": "tr", "CONNECT": "co",
+		"PROPFIND": "pf", "PROPPATCH": "pp", "MKCOL": "ml", "COPY": "cy",
+		"M-SEARCH": "ms", "UNLINK": "ui", "UNLOCK": "uo", "REPORT": "rp",
+		"get": "ge", // case-insensitive
+		"HOP": "00", // not in the table
+	}
+	for method, want := range cases {
+		if got := ja4hMethod(method); got != want {
+			t.Errorf("ja4hMethod(%q) = %q, want %q", method, got, want)
+		}
+	}
+}

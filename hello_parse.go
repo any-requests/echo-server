@@ -403,7 +403,10 @@ func ja4FromParsed(p *clientHelloParsed) (ja4, ja4r, ja4o string) {
 	head := "t" + ja4Version(version) + sniFlag +
 		twoDigits(cipherCount) + twoDigits(extCount) + alpnFlag
 
-	// Ciphers: sorted for JA4/JA4_r, wire order for JA4_o.
+	// Ciphers: sorted for JA4/JA4_r; JA4_o's second slot hashes the wire-order
+	// ciphers (the reference Zeek code hashes ja4_b — the original list — for
+	// ja4_o, and the spec's own JA4_o example (t13d1516h2_acb858a92679_…) is
+	// the sha12 of the wire-order ciphers, not the sorted list).
 	sortedCiphers := append([]string(nil), ciphersNonGrease...)
 	sort.Strings(sortedCiphers)
 	origCiphers := ciphersNonGrease
@@ -433,8 +436,10 @@ func ja4FromParsed(p *clientHelloParsed) (ja4, ja4r, ja4o string) {
 	extHash := orZero(sha12(sortedExtStr))
 	ja4 = head + "_" + cipherHash + "_" + extHash
 
+	// JA4_r's second slot is the sorted cipher list, JA4_o's is the hash of the
+	// wire-order list; both third slots keep SNI/ALPN as described below.
 	ja4r = head + "_" + orZero(strings.Join(sortedCiphers, ",")) + "_" + orZero(sortedExtStr)
-	ja4o = head + "_" + orZero(strings.Join(origCiphers, ",")) + "_" + orZero(origExtStr)
+	ja4o = head + "_" + orZero(sha12(strings.Join(origCiphers, ","))) + "_" + orZero(origExtStr)
 	return ja4, ja4r, ja4o
 }
 

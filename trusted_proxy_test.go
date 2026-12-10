@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -69,5 +70,54 @@ func TestExtractClientIPMatchesSecurityResolution(t *testing.T) {
 	}
 	if got := clientIPForSecurity(req); got != "203.0.113.77" {
 		t.Fatalf("security used %q", got)
+	}
+}
+
+// Forwarding headers are not always a bare literal: nginx deployments write
+// "$host:$port" in some configurations and WAFs emit bracketed IPv6 with a
+// port. Parsing only a bare literal dropped those entries, so every such
+// client was attributed to the proxy's own address and collapsed into one log
+// row (and one rate-limit/denylist identity) even though the header was
+// believed.
+func TestForwardedEntriesWithPortAreParsed(t *testing.T) {
+	setConfigForTest(t, "trusted_proxies", "127.0.0.1")
+	resetCredentialBudgets()
+
+	cases := map[string]string{
+		"8.8.8.8":           "8.8.8.8",
+		"8.8.8.8:1234":      "8.8.8.8",
+		"[2001:db8::1]:443": "2001:db8::1",
+		"2001:db8::1":       "2001:db8::1",
+		"fe80::1%eth0":      "fe80::1",
+	}
+	for raw, want := range cases {
+		req := httptest.NewRequest("GET", "/ip", nil)
+		req.RemoteAddr = "127.0.0.1:5000"
+		req.Header.Set("X-Forwarded-For", raw)
+		if got := clientIPForSecurity(req); got != want {
+			t.Errorf("XFF %q resolved to %q, want %q", raw, got, want)
+		}
+	}
+}
+
+// Notifications are stored verbatim and served as JSON; a byte-offset truncation
+// of a multi-byte body produced invalid UTF-8 in the database and as a broken
+// glyph in the console. The cut must land on a rune boundary.
+func TestTruncateUTF8DoesNotSplitCharacters(t *testing.T) {
+	cases := []struct {
+		in   string
+		max  int
+		want string
+	}{
+		{"abc", 5, "abc"},
+		{strings.Repeat("中", 10), 4000, strings.Repeat("中", 10)},
+		{strings.Repeat("中", 10), 7, "中中"}, // 7 bytes -> 6 bytes (2 runes)
+		{strings.Repeat("中", 10), 6, "中中"},
+	}
+	for _, c := range cases {
+		if got := truncateUTF8(c.in, c.max); got != c.want {
+			t.Errorf("truncateUTF8(%d bytes, %d) = %d bytes, want %d",
+				len(c.in), c.max, len(got), len(c.want))
+		}
 	}
 }

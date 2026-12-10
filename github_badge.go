@@ -178,9 +178,12 @@ func githubPublicBadgeHandler(w http.ResponseWriter, r *http.Request) {
 	if !validGitHubRepo(repo) {
 		repo = defaultGitHubRepo
 	}
+	// site_name lets the pre-login screens show the operator's chosen name;
+	// it is a display string the login page would show anyway, never a secret.
 	writeJSON(w, map[string]any{
-		"repo": repo,
-		"url":  "https://github.com/" + repo,
+		"repo":      repo,
+		"url":       "https://github.com/" + repo,
+		"site_name": GetConfig("site_name"),
 	})
 }
 

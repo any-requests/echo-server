@@ -60,6 +60,11 @@ const (
 	// The fingerprint is the wire order of the early frames; a peer that floods
 	// PRIORITY must not grow the capture without bound.
 	maxH2PriorityEntries = 4096
+	// Per-connection caps for the other two dimensions. The SETTINGS frame
+	// defines a handful of parameters; the pseudo-header order is a few names.
+	// Without caps a single connection could pin hundreds of megabytes.
+	maxH2SettingsEntries = 32
+	maxH2PseudoEntries   = 16
 )
 
 // h2SettingsEntry is one SETTINGS id/value pair in wire order.
@@ -95,6 +100,7 @@ type h2PseudoRecord struct {
 type h2Capture struct {
 	mu            sync.Mutex
 	settings      []h2SettingsEntry
+	settingsIndex map[uint16]int
 	priorities    []h2PriorityEntry
 	pseudo        map[string]h2PseudoRecord // "method path" -> order + stream
 	lastPseudo    h2PseudoRecord
@@ -108,20 +114,30 @@ func newH2Capture() *h2Capture {
 func (c *h2Capture) recordSettings(ids []uint16, values []uint32) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.settingsIndex == nil {
+		c.settingsIndex = map[uint16]int{}
+	}
 	for i, id := range ids {
 		if i >= len(values) {
 			break
 		}
 		// Later SETTINGS frames for the same id update the value; the wire
 		// position of the first occurrence is what the fingerprint records.
-		for j := range c.settings {
-			if c.settings[j].ID == id {
-				c.settings[j].Value = values[i]
-				goto next
-			}
+		// The index makes this O(1): a peer can walk all 65536 ids across many
+		// frames, and a linear scan then turned one long SETTINGS frame into
+		// seconds of CPU.
+		if j, ok := c.settingsIndex[id]; ok {
+			c.settings[j].Value = values[i]
+			continue
 		}
+		// A real SETTINGS frame names the handful of parameters it changes;
+		// keeping a bounded number keeps per-connection memory flat even if a
+		// peer enumerates every id.
+		if len(c.settings) >= maxH2SettingsEntries {
+			continue
+		}
+		c.settingsIndex[id] = len(c.settings)
 		c.settings = append(c.settings, h2SettingsEntry{ID: id, Value: values[i]})
-	next:
 	}
 }
 
@@ -140,6 +156,14 @@ func (c *h2Capture) recordPriority(p h2PriorityEntry) {
 func (c *h2Capture) recordPseudo(key string, order []string, streamID uint32) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// A pseudo-header block names a handful of fields. A peer can repeat one
+	// name thousands of times inside a single legal block (a 900 KB block of
+	// one-byte indexed entries produced 900k entries), and every entry was
+	// retained for the connection's lifetime — one connection could pin
+	// hundreds of megabytes. Record only the order of the first few names.
+	if len(order) > maxH2PseudoEntries {
+		order = order[:maxH2PseudoEntries]
+	}
 	rec := h2PseudoRecord{Order: order, StreamID: streamID}
 	if len(c.pseudo) < maxH2PseudoOrders {
 		c.pseudo[key] = rec
@@ -176,10 +200,16 @@ func (c *h2Capture) priorityString() string {
 func (c *h2Capture) pseudoFor(method, path string) h2PseudoRecord {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if rec, ok := c.pseudo[method+" "+path]; ok {
+	clip := func(rec h2PseudoRecord) h2PseudoRecord {
+		if len(rec.Order) > maxH2PseudoEntries {
+			rec.Order = rec.Order[:maxH2PseudoEntries]
+		}
 		return h2PseudoRecord{Order: append([]string(nil), rec.Order...), StreamID: rec.StreamID}
 	}
-	return h2PseudoRecord{Order: append([]string(nil), c.lastPseudo.Order...), StreamID: c.lastPseudo.StreamID}
+	if rec, ok := c.pseudo[method+" "+path]; ok {
+		return clip(rec)
+	}
+	return clip(c.lastPseudo)
 }
 
 func (c *h2Capture) fingerprint(method, path string) h2Fingerprint {

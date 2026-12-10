@@ -62,3 +62,46 @@ func TestTrimAuditCeilingZeroDisables(t *testing.T) {
 		t.Fatalf("zero ceiling deleted rows: %d", count)
 	}
 }
+
+// Retention trims by row count, not by `MAX(id) - limit`. Id values have gaps
+// (age-based purges and manual clears delete rows), so an id-arithmetic
+// boundary deletes far more than the ceiling asks for; with sparse ids it can
+// empty the table.
+func TestTrimCeilingsUseRowCountNotIDArithmetic(t *testing.T) {
+	initDB()
+	initExtraDB() // audit_log lives in the extra schema
+	_, _ = db.Exec(`DELETE FROM query_log`)
+	_, _ = db.Exec(`DELETE FROM audit_log`)
+	t.Cleanup(func() {
+		_, _ = db.Exec(`DELETE FROM query_log`)
+		_, _ = db.Exec(`DELETE FROM audit_log`)
+	})
+	// Three rows with sparse ids: an "MAX(id) - 2" boundary is 99998, which
+	// deletes every row.
+	for _, id := range []int64{1, 1000, 100000} {
+		if _, err := db.Exec(`INSERT INTO query_log(id, ts, method, path, ip) VALUES(?,?,?,?,?)`,
+			id, "2026-01-01T00:00:00Z", "GET", "/e", "1.2.3.4"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO audit_log(id, ts, username, action, target, detail, ip) VALUES(?,?,?,?,?,?,?)`,
+			id, "2026-01-01T00:00:00Z", "u", "a", "t", "d", "ip"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		table, cfgKey string
+		trim          func() int64
+	}{
+		{"query_log", "log_max_rows", trimLogCeiling},
+		{"audit_log", "audit_max_rows", trimAuditCeiling},
+	} {
+		_ = SetConfig(tc.cfgKey, "2")
+		tc.trim()
+		_ = SetConfig(tc.cfgKey, "")
+		var left int
+		_ = db.QueryRow(`SELECT COUNT(*) FROM ` + tc.table).Scan(&left)
+		if left != 2 {
+			t.Errorf("%s: trim left %d rows, want 2", tc.table, left)
+		}
+	}
+}

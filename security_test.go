@@ -57,8 +57,10 @@ func TestParseIPRulesAndCheckIP(t *testing.T) {
 func TestAllowRate(t *testing.T) {
 	setConfigForTest(t, "rate_limit_per_min", "2")
 	ip := "192.0.2.201"
-	if !allowRate(ip, ip) || !allowRate(ip, ip) {
-		t.Fatal("first two requests should pass")
+	for i := 0; i < 2; i++ {
+		if !allowRate(ip, ip) {
+			t.Fatalf("request %d should pass within the budget", i+1)
+		}
 	}
 	if allowRate(ip, ip) {
 		t.Fatal("third request exceeded the budget but was allowed")
@@ -67,8 +69,10 @@ func TestAllowRate(t *testing.T) {
 		t.Fatal("a different IP should have its own bucket")
 	}
 	setConfigForTest(t, "rate_limit_per_min", "0")
-	if !allowRate(ip, ip) || !allowRate(ip, ip) || !allowRate(ip, ip) {
-		t.Fatal("limit 0 should disable the limiter")
+	for i := 0; i < 3; i++ {
+		if !allowRate(ip, ip) {
+			t.Fatalf("limit 0 should disable the limiter (call %d rejected)", i+1)
+		}
 	}
 }
 
@@ -211,5 +215,60 @@ func TestCORSConfiguredOrigins(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
 		t.Fatalf("unlisted origin was echoed: %q", got)
+	}
+}
+
+// The limiter keeps one bucket per (claimed address, TCP peer). With no hard
+// cap, a one-minute burst of distinct addresses grows the map without bound
+// (30k distinct peers produced 60k buckets, none expired yet because they all
+// live a minute). The cap must hold, and the limiter must still block a client
+// that has spent its budget once the table is a normal size.
+func TestRateLimiterBucketTableIsBounded(t *testing.T) {
+	setConfigForTest(t, "rate_limit_per_min", "10")
+	rateState.Lock()
+	rateState.buckets = map[string]*rateBucket{}
+	rateState.Unlock()
+	t.Cleanup(func() {
+		rateState.Lock()
+		rateState.buckets = map[string]*rateBucket{}
+		rateState.Unlock()
+	})
+	for i := 0; i < 30000; i++ {
+		allowRate(fmt.Sprintf("10.1.%d.%d", i/254, i%254), fmt.Sprintf("10.2.%d.%d", i/254, i%254))
+	}
+	rateState.Lock()
+	n := len(rateState.buckets)
+	rateState.Unlock()
+	if n > rateBucketHardCap {
+		t.Fatalf("rate bucket table grew to %d, want at most %d", n, rateBucketHardCap)
+	}
+
+	setConfigForTest(t, "rate_limit_per_min", "2")
+	rateState.Lock()
+	rateState.buckets = map[string]*rateBucket{}
+	rateState.Unlock()
+	ip := "203.0.113.5"
+	if !allowRate(ip, ip) || !allowRate(ip, ip) || allowRate(ip, ip) {
+		t.Fatal("the limiter did not block the third request")
+	}
+}
+
+// body_limit_kb is a free-text setting; an absurd value multiplied by 1024
+// overflowed int64 and turned the cap negative, which MaxBytesReader reads as
+// "already exceeded". The clamp keeps a huge-but-positive setting working.
+func TestBodyLimitClampsOverflow(t *testing.T) {
+	setConfigForTest(t, "body_limit_kb", "9000000000000000000")
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.ReadAll(r.Body); err != nil {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	h := securityMiddleware(next)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/echo", strings.NewReader(strings.Repeat("a", 4096))))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("an overflow-clamped limit rejected a small body with %d", rec.Code)
 	}
 }

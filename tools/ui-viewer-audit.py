@@ -42,10 +42,23 @@ async def main(args):
               () => [...document.querySelectorAll('button')]
                 .filter(b => !b.disabled && b.offsetParent !== null &&
                              b.getBoundingClientRect().width > 2)
-                .map(b => (b.innerText || b.getAttribute('aria-label') || b.title || '(icon)').trim().slice(0, 40))
+                .map(b => {
+                  // Buttons hidden inside an antd Button are reachable to
+                  // querySelectorAll and keep offsetParent set when the shell
+                  // is rendered; use the computed ancestor state instead, which
+                  // is what a user sees (hidden or disabled wrapper = not an
+                  // available action for this role).
+                  const visible = b.offsetParent !== null &&
+                                  getComputedStyle(b).visibility !== 'hidden' &&
+                                  b.getBoundingClientRect().height > 2;
+                  const hidden = !visible || !!b.closest('[style*="display: none"], .ant-btn-disabled, fieldset[disabled]');
+                  return { text: (b.innerText || b.getAttribute('aria-label') || b.title || '(icon)').trim().slice(0, 40),
+                           disabled_html: hidden || b.disabled || b.getAttribute('aria-disabled') === 'true' };
+                })
             """)
-            if btns:
-                findings.append({'route': route, 'enabled_buttons': btns})
+            enabled = [x['text'] for x in btns if not x['disabled_html']]
+            if enabled:
+                findings.append({'route': route, 'enabled_buttons': enabled})
         await browser.close()
     print(json.dumps(findings, ensure_ascii=False, indent=1))
 

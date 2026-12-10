@@ -292,3 +292,36 @@ func TestEchoHandler_ClientIdentification(t *testing.T) {
 		t.Errorf("show_client=false must omit the client block")
 	}
 }
+
+// OpenSSL-based clients (python-requests, curl) advertise the FFDHE groups by
+// default, so "FFDHE present" alone must not name them Java. The heuristic
+// used to return "java" for every python/curl request whose UA was absent or
+// unrecognised.
+func TestIdentifyClient_FFDHEAloneIsNotJava(t *testing.T) {
+	// A real python/OpenSSL hello: 10 extensions, one key share, no ALPN.
+	openssl := &ClientHelloInfo{
+		JA4:             "t13i311000_e8f1e7e78f70_d41ae481755e",
+		SupportedGroups: []uint16{29, 23, 30, 25, 24, 256, 257, 258, 259, 260},
+		KeyShareGroups:  []uint16{29},
+		Extensions:      []uint16{11, 10, 35, 22, 23, 13, 43, 45, 51, 21},
+		Length:          500,
+	}
+	for _, ua := range []string{"", "python-requests/2.31.0", "curl/8.5.0"} {
+		got := identifyClient(openssl, ua)
+		if got != nil && got.Family == "runtime" && got.Name == "java" {
+			t.Errorf("OpenSSL hello with UA %q was named java (%v)", ua, got.Matches)
+		}
+	}
+	// A Java-ish hello (short extension set, one key share, no ALPN) is still
+	// nameable as java when the UA does not say otherwise.
+	java := &ClientHelloInfo{
+		JA4:             "t13i311100_1d947a95fc68_7e1102d2036b",
+		SupportedGroups: []uint16{29, 23, 24, 256, 257, 258, 259, 260},
+		KeyShareGroups:  []uint16{29},
+		Extensions:      []uint16{0, 10, 11, 13, 16, 23, 43, 45},
+		Length:          500,
+	}
+	if got := identifyClient(java, ""); got == nil || !strings.EqualFold(got.Name, "java") {
+		t.Fatalf("Java-like hello = %+v, want Java (family runtime)", got)
+	}
+}

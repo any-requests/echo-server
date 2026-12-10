@@ -89,3 +89,28 @@ func TestIPOnlyHandler_BypassesGeoAndLog(t *testing.T) {
 		t.Fatalf("response unexpectedly large (%d bytes): the fast path must not build a full echo object", rec.Body.Len())
 	}
 }
+
+// RemoteAddr is normally host:port, but the handler must not trust it: the
+// JSON body is built by hand, and an address containing a quote or backslash
+// used to produce invalid JSON (and a newline injected a second line into the
+// plain-text response).
+func TestIPOnlyHandler_DoesNotTrustRemoteAddrFormat(t *testing.T) {
+	for _, ra := range []string{`evil"x\y:1234`, "::1:1"} {
+		req := httptest.NewRequest(http.MethodGet, "/ip", nil)
+		req.RemoteAddr = ra
+		rec := httptest.NewRecorder()
+		ipOnlyHandler(rec, req)
+		var out map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("RemoteAddr %q produced invalid JSON: %v (%q)", ra, err, rec.Body.String())
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/ip?format=text", nil)
+	req.RemoteAddr = "1.2.3.4\nInjected: yes:1"
+	rec := httptest.NewRecorder()
+	ipOnlyHandler(rec, req)
+	if strings.Count(rec.Body.String(), "\n") != 1 {
+		t.Fatalf("plain body has an injected line: %q", rec.Body.String())
+	}
+}
